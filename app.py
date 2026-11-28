@@ -31,6 +31,7 @@ from meteorology import (
 from ui.charts_tables import (
     enable_horizontal_drag_scroll,
     filter_forecasts_by_day_24h,
+    get_available_days_24h,
     get_selected_day_from_query,
     render_aviation_charts,
     render_rp5_horizontal_table,
@@ -185,16 +186,29 @@ outlook_md = generate_synoptic_outlook(
 )
 st.markdown(f'<div class="summary-box">{outlook_md.replace(chr(10), "<br>")}</div>', unsafe_allow_html=True)
 
-selected_day_24h = get_selected_day_from_query()
-table_forecasts = filter_forecasts_by_day_24h(filtered_forecasts, selected_day_24h)
-active_horizon_label = f"24h ngày {selected_day_24h}" if selected_day_24h else horizon_label
+available_days_24h = get_available_days_24h(filtered_forecasts)
+query_day = get_selected_day_from_query()
+day_options = ["Tất cả ngày"] + [f"24h ngày {d_key}" for d_key, _ in available_days_24h]
 
-col_tbl_hdr, col_tbl_flt = st.columns([2.6, 1.4])
+default_day_idx = 0
+if query_day:
+    target_opt = f"24h ngày {query_day}"
+    if target_opt in day_options:
+        default_day_idx = day_options.index(target_opt)
+
+col_tbl_hdr, col_day_flt, col_tbl_flt = st.columns([2.2, 1.3, 1.3])
 with col_tbl_hdr:
-    st.subheader(f"📋 Bảng số liệu chi tiết từng giờ ({active_horizon_label})")
+    st.subheader("📋 Bảng số liệu chi tiết từng giờ")
     st.caption(
-        "💡 Kích vào **Ngày trong tuần** để xem 24h ngày đó (kích lại để bỏ lọc) • "
-        "Nhấn giữ chuột trái và kéo ngang trực tiếp trên bảng • Đường viền đậm đánh dấu chuyển ngày mới."
+        "💡 Chọn ngày 24h bên cạnh hoặc kích vào **Ngày trong tuần** trên bảng • "
+        "Nhấn giữ chuột trái và kéo ngang trực tiếp trên bảng."
+    )
+with col_day_flt:
+    selected_day_choice = st.selectbox(
+        "Chế độ xem ngày (24h)",
+        options=day_options,
+        index=default_day_idx,
+        key="rp5_day_24h_select",
     )
 with col_tbl_flt:
     table_group = st.selectbox(
@@ -203,21 +217,17 @@ with col_tbl_flt:
         index=0,
     )
 
-col_day_info, col_day_btn = st.columns([4.2, 1])
-with col_day_info:
-    if selected_day_24h:
-        st.info(
-            f"Đang hiển thị dữ liệu **24h** cho ngày **{selected_day_24h}**. "
-            "Kích lại vào tiêu đề ngày trên bảng hoặc bấm **Xem tất cả ngày** để quay lại toàn khung."
-        )
-with col_day_btn:
-    if selected_day_24h:
-        if st.button("Xem tất cả ngày", key="clear_rp5_day_24h", width="stretch"):
-            st.query_params.pop("rp5_day", None)
-            st.rerun()
-    else:
-        if st.button("Đồng bộ ngày 24h", key="sync_rp5_day_24h", width="stretch"):
-            st.rerun()
+if selected_day_choice == "Tất cả ngày":
+    selected_day_24h = None
+    if "rp5_day" in st.query_params:
+        st.query_params.pop("rp5_day", None)
+else:
+    selected_day_24h = selected_day_choice.replace("24h ngày ", "").strip()
+    if st.query_params.get("rp5_day") != selected_day_24h:
+        st.query_params["rp5_day"] = selected_day_24h
+
+table_forecasts = filter_forecasts_by_day_24h(filtered_forecasts, selected_day_24h)
+active_horizon_label = f"24h ngày {selected_day_24h}" if selected_day_24h else horizon_label
 
 st.markdown(
 '<div class="legend-strip">'
@@ -235,6 +245,7 @@ st.markdown(
         wind_unit_text=wind_unit_label,
         cloud_unit=cloud_unit,
         group_filter=table_group,
+        selected_day=selected_day_24h,
     ),
     unsafe_allow_html=True,
 )
