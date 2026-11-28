@@ -212,9 +212,9 @@ def render_rp5_horizontal_table(
             hint_bg = "#f8fafc; color:#334155;"
 
         rows_by_key["hour"].append(f'<td class="hour-cell sticky-top-hour{sep_cls}">{dt.strftime("%H:%M")}</td>')
-        rows_by_key["icon"].append(f'<td class="{sep_cls}" style="font-size: 20px;">{get_weather_icon(fc)}</td>')
+        rows_by_key["icon"].append(f'<td class="{sep_cls}" style="font-size: 18px;">{get_weather_icon(fc)}</td>')
         rows_by_key["cloud_hint"].append(
-            f'<td class="{sep_cls}" style="background:{hint_bg};">{html.escape(fc.cloud_type_hint)}</td>'
+            f'<td class="cloud-hint-cell{sep_cls}" style="background:{hint_bg};">{html.escape(fc.cloud_type_hint)}</td>'
         )
         rows_by_key["pop"].append(f'<td class="{sep_cls}" style="background:{get_pop_bg(fc.pop_calibrated)}">{fc.pop_calibrated:.0f}%</td>')
         rows_by_key["thunder"].append(
@@ -267,10 +267,13 @@ def render_rp5_horizontal_table(
     scoped_css = (
         "<style>"
         ".rp5-container { max-height: 820px !important; overflow: auto !important; width: 100% !important; }"
-        ".rp5-table { font-size: 13.5px !important; width: max-content !important; min-width: 100% !important; }"
+        ".rp5-table { font-size: 13px !important; width: max-content !important; min-width: 100% !important; }"
         ".rp5-table th, .rp5-table td { padding: 7px 5px !important; white-space: nowrap !important; }"
-        ".rp5-table td.hour-cell, .rp5-table tbody td:not(.sticky-col) { min-width: 44px !important; }"
+        ".rp5-table td.hour-cell, .rp5-table tbody td:not(.sticky-col):not(.cloud-hint-cell) { min-width: 44px !important; }"
+        ".rp5-table td.cloud-hint-cell { white-space: normal !important; min-width: 72px !important; max-width: 96px !important; line-height: 1.2 !important; font-size: 11.5px !important; }"
         ".rp5-table .sticky-col { min-width: 130px !important; max-width: 165px !important; }"
+        ".rp5-table th.day-header { color: #1e293b !important; }"
+        ".rp5-table th.day-header.day-selected { background: #1d4ed8 !important; color: #ffffff !important; }"
         "</style>"
     )
 
