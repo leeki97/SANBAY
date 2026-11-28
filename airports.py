@@ -7,96 +7,32 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 AIRPORT_DATABASE: Dict[str, Dict[str, Any]] = {
-    AIRPORTS = {
-    "Sân bay Móng Cái (Quảng Ninh)": {
-        "lat": 21.5200, "lon": 107.9700, "code": "VVMC",
-        "terrain": "coastal", "fog_bias_km": -0.3, "wind_cap_kmh": 6.5
-    },
-    "Sân bay Kép (Bắc Giang)": {
-        "lat": 21.3650, "lon": 106.2650, "code": "VVKP",
-        "terrain": "valley_basin", "fog_bias_km": -0.6, "wind_cap_kmh": 4.5
-    },
-    "Sân bay Nội Bài (VVNB)": {
-        "lat": 21.2212, "lon": 105.8072, "code": "VVNB",
-        "terrain": "delta", "fog_bias_km": -0.4, "wind_cap_kmh": 5.5
-    },
-    "Sân bay Yên Bái": {
-        "lat": 21.7167, "lon": 104.8833, "code": "VVYB",
-        "terrain": "valley_basin", "fog_bias_km": -0.8, "wind_cap_kmh": 4.0
-    },
-    "Sân bay Hòa Lạc (Hà Nội)": {
-        "lat": 21.0167, "lon": 105.5167, "code": "VNHL",
-        "terrain": "valley_basin", "fog_bias_km": -0.7, "wind_cap_kmh": 4.5
-    },
-    "Sân bay Gia Lâm (VVGL)": {
-        "lat": 21.0420, "lon": 105.8920, "code": "VVGL",
-        "terrain": "delta", "fog_bias_km": -0.4, "wind_cap_kmh": 5.5
-    },
-    "Sân bay Cát Bi (VVCI)": {
-        "lat": 20.8234, "lon": 106.7219, "code": "VVCI",
-        "terrain": "coastal", "fog_bias_km": -0.3, "wind_cap_kmh": 6.5
-    },
-    "Sân bay Thọ Xuân (VVTX)": {
-        "lat": 19.9017, "lon": 105.4678, "code": "VVTX",
-        "terrain": "valley_basin", "fog_bias_km": -0.8, "wind_cap_kmh": 4.0
-    },
-    "Sân bay Vinh (VVVH)": {
-        "lat": 18.7360, "lon": 105.6710, "code": "VVVH",
-        "terrain": "coastal", "fog_bias_km": -0.3, "wind_cap_kmh": 6.0
-    },
-    "Sân bay Đồng Hới (VVDH)": {
-        "lat": 17.5110, "lon": 106.5910, "code": "VVDH",
-        "terrain": "coastal", "fog_bias_km": -0.2, "wind_cap_kmh": 6.0
-    },
-    "Sân bay Đà Nẵng (VVDN)": {
-        "lat": 16.0439, "lon": 108.1994, "code": "VVDN",
-        "terrain": "coastal", "fog_bias_km": 0.0, "wind_cap_kmh": 7.0
-    },
-    "Sân bay Chu Lai (VVCA)": {
-        "lat": 15.4050, "lon": 108.7060, "code": "VVCA",
-        "terrain": "coastal", "fog_bias_km": 0.0, "wind_cap_kmh": 6.5
-    },
-    "Sân bay Pleiku (VVPL)": {
-        "lat": 14.0020, "lon": 108.0160, "code": "VVPL",
-        "terrain": "highland", "fog_bias_km": -0.5, "wind_cap_kmh": 6.5
-    },
-    "Sân bay Phù Cát (VVPC)": {
-        "lat": 13.9542, "lon": 109.0433, "code": "VVPC",
-        "terrain": "coastal", "fog_bias_km": 0.0, "wind_cap_kmh": 6.5
-    },
-    "Sân bay Tuy Hòa (VVTH)": {
-        "lat": 13.0450, "lon": 109.3230, "code": "VVTH",
-        "terrain": "coastal", "fog_bias_km": 0.0, "wind_cap_kmh": 7.0
-    },
-    "Sân bay Buôn Ma Thuột (VVBM)": {
-        "lat": 12.6660, "lon": 108.1210, "code": "VVBM",
-        "terrain": "highland", "fog_bias_km": -0.4, "wind_cap_kmh": 6.0
-    },
-    "Sân bay Cam Ranh (VVCR)": {
-        "lat": 11.9981, "lon": 109.2194, "code": "VVCR",
-        "terrain": "coastal", "fog_bias_km": 0.2, "wind_cap_kmh": 7.5
-    },
-    "Sân bay Phan Rang (Ninh Thuận)": {
-        "lat": 11.5600, "lon": 108.9800, "code": "VVPR",
-        "terrain": "coastal", "fog_bias_km": 0.2, "wind_cap_kmh": 7.5
-    },
-    "Sân bay Phan Thiết (Bình Thuận)": {
-        "lat": 10.9200, "lon": 108.1000, "code": "VVPT",
-        "terrain": "coastal", "fog_bias_km": 0.1, "wind_cap_kmh": 7.0
-    },
-    "Sân bay Biên Hòa (Đồng Nai)": {
-        "lat": 10.9620, "lon": 106.8630, "code": "VVBH",
-        "terrain": "delta", "fog_bias_km": -0.1, "wind_cap_kmh": 5.5
-    },
-    "Sân bay Tân Sơn Nhất (VVTS)": {
-        "lat": 10.8188, "lon": 106.6519, "code": "VVTS",
-        "terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 6.0
-    },
-    "Sân bay Cần Thơ (VVCT)": {
-        "lat": 10.0850, "lon": 105.7120, "code": "VVCT",
-        "terrain": "delta", "fog_bias_km": -0.2, "wind_cap_kmh": 5.5
-    },
+    {
+    "Sân bay Thọ Xuân (VVTX)": {"lat": 19.9017, "lon": 105.4678, "code": "VVTX", "terrain": "valley_basin", "fog_bias_km": -0.8, "wind_cap_kmh": 4.0},
+
+    "Sân bay Móng Cái (Quảng Ninh)": {"lat": 21.5200, "lon": 107.9700, "code": "VVMC", "terrain": "coastal", "fog_bias_km": -0.3, "wind_cap_kmh": 6.5},
+    "Sân bay Yên Bái": {"lat": 21.7167, "lon": 104.8833, "code": "VVYB", "terrain": "valley_basin", "fog_bias_km": -0.8, "wind_cap_kmh": 4.0},
+    "Sân bay Kép (Bắc Giang)": {"lat": 21.3650, "lon": 106.2650, "code": "VVKP", "terrain": "valley_basin", "fog_bias_km": -0.6, "wind_cap_kmh": 4.5},
+    "Sân bay Nội Bài (VVNB)": {"lat": 21.2212, "lon": 105.8072, "code": "VVNB", "terrain": "delta", "fog_bias_km": -0.4, "wind_cap_kmh": 5.5},
+    "Sân bay Hòa Lạc (Hà Nội)": {"lat": 21.0167, "lon": 105.5167, "code": "VNHL", "terrain": "valley_basin", "fog_bias_km": -0.7, "wind_cap_kmh": 4.5},
+    "Sân bay Gia Lâm (VVGL)": {"lat": 21.0420, "lon": 105.8920, "code": "VVGL", "terrain": "delta", "fog_bias_km": -0.4, "wind_cap_kmh": 5.5},
+    "Sân bay Cát Bi (VVCI)": {"lat": 20.8234, "lon": 106.7219, "code": "VVCI", "terrain": "coastal", "fog_bias_km": -0.3, "wind_cap_kmh": 6.5},
+    "Sân bay Vinh (VVVH)": {"lat": 18.7360, "lon": 105.6710, "code": "VVVH", "terrain": "coastal", "fog_bias_km": -0.3, "wind_cap_kmh": 6.0},
+    "Sân bay Đồng Hới (VVDH)": {"lat": 17.5110, "lon": 106.5910, "code": "VVDH", "terrain": "coastal", "fog_bias_km": -0.2, "wind_cap_kmh": 6.0},
+    "Sân bay Đà Nẵng (VVDN)": {"lat": 16.0439, "lon": 108.1994, "code": "VVDN", "terrain": "coastal", "fog_bias_km": 0.0, "wind_cap_kmh": 7.0},
+    "Sân bay Chu Lai (VVCA)": {"lat": 15.4050, "lon": 108.7060, "code": "VVCA", "terrain": "coastal", "fog_bias_km": 0.0, "wind_cap_kmh": 6.5},
+    "Sân bay Pleiku (VVPL)": {"lat": 14.0020, "lon": 108.0160, "code": "VVPL", "terrain": "highland", "fog_bias_km": -0.5, "wind_cap_kmh": 6.5},
+    "Sân bay Phù Cát (VVPC)": {"lat": 13.9542, "lon": 109.0433, "code": "VVPC", "terrain": "coastal", "fog_bias_km": 0.0, "wind_cap_kmh": 6.5},
+    "Sân bay Tuy Hòa (VVTH)": {"lat": 13.0450, "lon": 109.3230, "code": "VVTH", "terrain": "coastal", "fog_bias_km": 0.0, "wind_cap_kmh": 7.0},
+    "Sân bay Buôn Ma Thuột (VVBM)": {"lat": 12.6660, "lon": 108.1210, "code": "VVBM", "terrain": "highland", "fog_bias_km": -0.4, "wind_cap_kmh": 6.0},
+    "Sân bay Cam Ranh (VVCR)": {"lat": 11.9981, "lon": 109.2194, "code": "VVCR", "terrain": "coastal", "fog_bias_km": 0.2, "wind_cap_kmh": 7.5},
+    "Sân bay Phan Rang (Ninh Thuận)": {"lat": 11.5600, "lon": 108.9800, "code": "VVPR", "terrain": "coastal", "fog_bias_km": 0.2, "wind_cap_kmh": 7.5},
+    "Sân bay Phan Thiết (Bình Thuận)": {"lat": 10.9200, "lon": 108.1000, "code": "VVPT", "terrain": "coastal", "fog_bias_km": 0.1, "wind_cap_kmh": 7.0},
+    "Sân bay Biên Hòa (Đồng Nai)": {"lat": 10.9620, "lon": 106.8630, "code": "VVBH", "terrain": "delta", "fog_bias_km": -0.1, "wind_cap_kmh": 5.5},
+    "Sân bay Tân Sơn Nhất (VVTS)": {"lat": 10.8188, "lon": 106.6519, "code": "VVTS", "terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 6.0},
+    "Sân bay Cần Thơ (VVCT)": {"lat": 10.0850, "lon": 105.7120, "code": "VVCT", "terrain": "delta", "fog_bias_km": -0.2, "wind_cap_kmh": 5.5},
 }
+
 TIMEZONE = "Asia/Bangkok"
 FORECAST_DAYS = 10
 REQUEST_TIMEOUT = 60
