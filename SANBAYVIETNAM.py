@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-WEB APP DỰ BÁO MƯA & DÔNG HỆ THỐNG SÂN BAY VIỆT NAM - HOÀN CHỈNH v4.37.4
+WEB APP DỰ BÁO MƯA & DÔNG HỆ THỐNG SÂN BAY VIỆT NAM - HOÀN CHỈNH v4.37.5
 (Cache 3h theo mốc :30, đổi đơn vị mây ft/m & gió km/h - m/s,
 nhận diện hình thế hiện tại & gộp dải ngày biến đổi hình thế theo chuẩn synop,
-nhận diện tầng/loại mây khả dĩ & đối lưu Cu/Cb + tab tra cứu 10 loại mây trong modal,
+nhận diện tầng/loại mây khả dĩ & đối lưu Cu/Cb,
+tự động nạp các tab thuyết trình từ thư mục docs_Khi_tuong_hang_khong/,
 bảng ngang ghim Ngày/Giờ + phân tách ngày + cảnh báo ngưỡng + lọc nhóm thông số + kéo chuột ngang,
 3 biểu đồ tối ưu mobile + đồng bộ hover + đường tham chiếu tầm nhìn, thuật toán chuyển tiếp mượt & đặc thù sân bay)
 """
@@ -17,6 +18,7 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Dict, List
 from zoneinfo import ZoneInfo
 
@@ -60,6 +62,7 @@ TIMEZONE = "Asia/Bangkok"
 FORECAST_DAYS = 10
 REQUEST_TIMEOUT = 60
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+PRESENTATION_DIR = Path(__file__).resolve().parent / "docs_Khi_tuong_hang_khong"
 
 HORIZON_OPTIONS: Dict[str, int] = {
     "48 giờ tới": 48,
@@ -415,7 +418,6 @@ def classify_cloud_and_convection(fc: HourlyForecast) -> tuple[str, str]:
     rain_amt = max(fc.precipitation, fc.rain, fc.showers)
     lift = max(0.0, -fc.vertical_velocity_700hPa)
 
-    # 1. Đánh giá đối lưu & nguy cơ Cb / Cu con
     if fc.weather_code in (95, 96, 99) or (fc.cape >= 900.0 and lift >= 0.15 and top_m >= 8000.0):
         conv_alert = "Nguy cơ Cb cao (dông/giông mạnh, cần vòng tránh)"
     elif fc.cape >= 450.0 and (lift >= 0.08 or rain_amt >= 0.5):
@@ -425,13 +427,12 @@ def classify_cloud_and_convection(fc: HourlyForecast) -> tuple[str, str]:
     else:
         conv_alert = "Ít đối lưu"
 
-    # 2. Gợi ý tầng / loại mây theo độ cao & lượng mây từng tầng
     if fc.cloud_cover < 15.0 and fc.cloud_cover_low < 15.0 and fc.cloud_cover_mid < 15.0:
         cloud_hint = "Ít mây / quang mây"
     elif (fc.weather_code in (95, 96, 99) or fc.cape >= 800.0) and top_m >= 7500.0:
         cloud_hint = "Nghi mây đối lưu sâu / Cb"
     elif base_m < 300.0 and fc.cloud_cover_low >= 50.0:
-        if rain_amt > 0.0 and rain_amt < 0.6 and fc.relative_humidity_2m >= 85.0:
+        if 0.0 < rain_amt < 0.6 and fc.relative_humidity_2m >= 85.0:
             cloud_hint = "Nghi mây St (trần mây thấp / mưa phùn)"
         else:
             cloud_hint = "Nghi mây St / Cufra thấp (ảnh hưởng hạ cánh)"
@@ -1311,7 +1312,7 @@ def process_forecast_models(
                 else ("Trung bình" if fc.pop_calibrated >= 40 else "Thấp")
             )
         )
-        fc.confidence_note = "Open-Meteo (v4.37.4)"
+        fc.confidence_note = "Open-Meteo (v4.37.5)"
 
     return forecasts
 
@@ -1689,15 +1690,68 @@ def render_aviation_charts(forecasts: List[HourlyForecast], airport_name: str) -
 
 
 # =========================
-# 5. ĐỊNH NGHĨA MODAL TOÀN MÀN HÌNH (st.dialog) CHO THUYẾT TRÌNH MÔ HÌNH
+# 5. TỰ ĐỘNG NẠP TAB THUYẾT TRÌNH TỪ THƯ MỤC docs_Khi_tuong_hang_khong/
 # =========================
-@st.dialog("📚 Thuyết trình Chi tiết Mô hình Dự báo & Công thức Khí tượng Hàng không", width="large")
-def show_model_presentation_modal():
-    st.markdown(
-        "💡 *Tài liệu thuyết minh chi tiết bằng tiếng Việt rõ nghĩa, tường minh về cơ sở tính toán, "
-        "tinh chỉnh theo mùa/địa hình sân bay, phân loại 10 loại mây và ứng dụng thực tế.*"
+
+def _clean_tab_title_from_filename(filename: str) -> str:
+    stem = Path(filename).stem
+    stem = re.sub(r"^\d+[\s._-]+", "", stem)
+    return stem.replace("_", " ").strip() or Path(filename).stem
+
+
+def _read_presentation_file(file_path: Path) -> str:
+    suffix = file_path.suffix.lower()
+    if suffix in (".md", ".txt"):
+        return file_path.read_text(encoding="utf-8").strip()
+    if suffix == ".docx":
+        try:
+            import docx  # type: ignore
+
+            doc = docx.Document(str(file_path))
+            parts: List[str] = []
+            for p in doc.paragraphs:
+                if p.text and p.text.strip():
+                    parts.append(p.text.strip())
+            for tbl in doc.tables:
+                for row in tbl.rows:
+                    cells = [c.text.strip().replace("\n", " ") for c in row.cells]
+                    if any(cells):
+                        parts.append(" | ".join(cells))
+            return "\n\n".join(parts).strip()
+        except ImportError:
+            return (
+                f"File `{file_path.name}` là định dạng `.docx`. "
+                "Hãy thêm `python-docx` vào `requirements.txt` hoặc lưu file dưới dạng `.md` / `.txt`."
+            )
+    return f"Chưa hỗ trợ đọc định dạng `{suffix}`."
+
+
+def load_presentation_tabs(folder: Path = PRESENTATION_DIR) -> List[tuple[str, str]]:
+    if not folder.exists() or not folder.is_dir():
+        return []
+
+    supported_exts = {".md", ".txt", ".docx"}
+    files = sorted(
+        [
+            p
+            for p in folder.iterdir()
+            if p.is_file()
+            and p.suffix.lower() in supported_exts
+            and p.name.lower() != "readme.md"
+        ],
+        key=lambda p: p.name.lower(),
     )
 
+    tabs_data: List[tuple[str, str]] = []
+    for f in files:
+        title = _clean_tab_title_from_filename(f.name)
+        content = _read_presentation_file(f)
+        if content:
+            tabs_data.append((title, content))
+    return tabs_data
+
+
+def _render_default_presentation_tabs():
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
         "📂 Nguồn số liệu",
         "🧮 Công thức & Thuật toán",
@@ -1769,6 +1823,28 @@ def show_model_presentation_modal():
         )
 
 
+@st.dialog("📚 Thuyết trình Chi tiết Mô hình Dự báo & Công thức Khí tượng Hàng không", width="large")
+def show_model_presentation_modal():
+    dynamic_tabs = load_presentation_tabs()
+
+    if dynamic_tabs:
+        st.markdown(
+            f"💡 *Đang hiển thị **{len(dynamic_tabs)}** mục tài liệu được nạp tự động từ thư mục "
+            f"`{PRESENTATION_DIR.name}/` (hỗ trợ `.md`, `.txt`, `.docx`).*"
+        )
+        tab_labels = [title for title, _ in dynamic_tabs]
+        st_tabs = st.tabs(tab_labels)
+        for tab_ui, (_, content_md) in zip(st_tabs, dynamic_tabs):
+            with tab_ui:
+                st.markdown(content_md)
+    else:
+        st.markdown(
+            f"💡 *Đang hiển thị bộ thuyết trình mặc định. Để tự động thay thế hoặc thêm các tab riêng, "
+            f"hãy đặt file `.md`, `.txt` hoặc `.docx` vào thư mục `{PRESENTATION_DIR.name}/` cùng cấp với file Python chính.*"
+        )
+        _render_default_presentation_tabs()
+
+
 # =========================
 # 6. GIAO DIỆN CHÍNH (MAIN APP)
 # =========================
@@ -1780,7 +1856,7 @@ next_cycle_dt = datetime.strptime(current_cycle, "%Y-%m-%d %H:%M").replace(tzinf
 col_title, col_action = st.columns([3.5, 1])
 with col_title:
     st.title("✈️ Dự báo Mưa, Dông & Khí tượng Sân bay Việt Nam")
-    st.caption(f"Phiên bản v4.37.4 • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
+    st.caption(f"Phiên bản v4.37.5 • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
 with col_action:
     st.write("")
     if st.button("📚 Thuyết trình Mô hình", use_container_width=True):
