@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import html
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 import plotly.graph_objects as go
 import streamlit as st
@@ -27,6 +27,20 @@ def get_selected_day_from_query() -> str | None:
         return str(val).strip() if val else None
     except Exception:
         return None
+
+
+def get_available_days_24h(forecasts: List[HourlyForecast]) -> List[Tuple[str, str]]:
+    """Trả về danh sách (dd/mm, 'Thứ X, dd/mm') theo thứ tự xuất hiện."""
+    seen: List[Tuple[str, str]] = []
+    viet_days = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"]
+    existing_keys = set()
+    for fc in forecasts:
+        dt = parse_local_dt(fc.forecast_time)
+        day_key = dt.strftime("%d/%m")
+        if day_key not in existing_keys:
+            existing_keys.add(day_key)
+            seen.append((day_key, f"{viet_days[dt.weekday()]}, {day_key}"))
+    return seen
 
 
 def filter_forecasts_by_day_24h(
@@ -108,6 +122,7 @@ def render_rp5_horizontal_table(
     wind_unit_text: str,
     cloud_unit: str = "ft",
     group_filter: str = "Tất cả thông số",
+    selected_day: str | None = None,
 ) -> str:
     if not forecasts:
         return "<p>Không có dữ liệu hiển thị.</p>"
@@ -120,13 +135,13 @@ def render_rp5_horizontal_table(
         days_map.setdefault(day_label, []).append(fc)
 
     unit_label_pair = "ft / m" if cloud_unit == "ft" else "m / ft"
-    selected_day = get_selected_day_from_query()
+    active_day = selected_day if selected_day is not None else get_selected_day_from_query()
 
     header_days = ['<th class="sticky-col sticky-top-day row-title">Ngày trong tuần</th>']
     for idx_day, (day_label, items) in enumerate(days_map.items()):
         day_sep = " day-start-col" if idx_day > 0 else ""
         day_key = parse_local_dt(items[0].forecast_time).strftime("%d/%m") if items else ""
-        is_sel = " day-selected" if (selected_day and day_key == selected_day) else ""
+        is_sel = " day-selected" if (active_day and day_key == active_day) else ""
         tip_txt = (
             f"Đang xem 24h ngày {day_key} — kích lại để xem tất cả"
             if is_sel
@@ -268,11 +283,24 @@ def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render
         "const parentDoc = window.parent.document;"
         "const parentWin = window.parent;"
         f"const nonce = '{nonce_safe}';"
-        "function triggerStreamlitRerun() {"
-        "const btns = Array.from(parentDoc.querySelectorAll('button'));"
-        "const syncBtn = btns.find((b) => (b.innerText || '').includes('Đồng bộ ngày 24h') || (b.innerText || '').includes('Xem tất cả ngày'));"
-        "if (syncBtn) { syncBtn.click(); return; }"
-        "parentWin.location.reload();"
+        "function triggerDayChange(clickedDay) {"
+        "const url = new URL(parentWin.location.href);"
+        "const cur = url.searchParams.get('rp5_day');"
+        "const nextDay = (cur === clickedDay) ? null : clickedDay;"
+        "if (nextDay) { url.searchParams.set('rp5_day', nextDay); } else { url.searchParams.delete('rp5_day'); }"
+        "try { parentWin.history.replaceState({}, '', url.toString()); } catch (e) {}"
+        "const selectboxes = Array.from(parentDoc.querySelectorAll('[data-testid=\"stSelectbox\"]'));"
+        "const dayBox = selectboxes.find((b) => (b.innerText || '').includes('Chế độ xem ngày (24h)'));"
+        "if (dayBox) {"
+        "const inputEl = dayBox.querySelector('input');"
+        "if (inputEl) {"
+        "const targetLabel = nextDay ? ('24h ngày ' + nextDay) : 'Tất cả ngày';"
+        "const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;"
+        "nativeSetter.call(inputEl, targetLabel);"
+        "inputEl.dispatchEvent(new Event('input', { bubbles: true }));"
+        "inputEl.dispatchEvent(new Event('change', { bubbles: true }));"
+        "}"
+        "}"
         "}"
         "function bindAllContainers() {"
         f"const els = parentDoc.querySelectorAll('.{container_class}');"
@@ -307,13 +335,7 @@ def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render
         "if (!th) return;"
         "const clickedDay = th.dataset.dayKey;"
         "if (!clickedDay) return;"
-        "try {"
-        "const url = new URL(parentWin.location.href);"
-        "const cur = url.searchParams.get('rp5_day');"
-        "if (cur === clickedDay) { url.searchParams.delete('rp5_day'); } else { url.searchParams.set('rp5_day', clickedDay); }"
-        "parentWin.history.replaceState({}, '', url.toString());"
-        "} catch (uErr) {}"
-        "triggerStreamlitRerun();"
+        "triggerDayChange(clickedDay);"
         "};"
         "el.addEventListener('mousedown', onMouseDown);"
         "el.addEventListener('mousemove', onMouseMove);"
