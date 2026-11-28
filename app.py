@@ -203,16 +203,20 @@ with col_tbl_flt:
         index=0,
     )
 
-if selected_day_24h:
-    col_day_info, col_day_btn = st.columns([4.2, 1])
-    with col_day_info:
+col_day_info, col_day_btn = st.columns([4.2, 1])
+with col_day_info:
+    if selected_day_24h:
         st.info(
             f"Đang hiển thị dữ liệu **24h** cho ngày **{selected_day_24h}**. "
             "Kích lại vào tiêu đề ngày trên bảng hoặc bấm **Xem tất cả ngày** để quay lại toàn khung."
         )
-    with col_day_btn:
+with col_day_btn:
+    if selected_day_24h:
         if st.button("Xem tất cả ngày", key="clear_rp5_day_24h", width="stretch"):
             st.query_params.pop("rp5_day", None)
+            st.rerun()
+    else:
+        if st.button("Đồng bộ ngày 24h", key="sync_rp5_day_24h", width="stretch"):
             st.rerun()
 
 st.markdown(
