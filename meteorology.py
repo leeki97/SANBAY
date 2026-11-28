@@ -605,8 +605,7 @@ def _build_pattern_evolution(forecasts: List[HourlyForecast], lat: float) -> str
             prev_group_p_end = p_vals[-1]
         prev_group_main = main_sys
 
-    return "
-".join(group_lines)
+    return "\n".join(group_lines)
 
 
 def _summarize_weather_slice(slice_forecasts: List[HourlyForecast]) -> Dict[str, Any]:
@@ -689,22 +688,16 @@ def generate_synoptic_outlook(
 
     current_slice = forecasts[: min(12, len(forecasts))]
     current_patterns = _detect_slice_patterns(current_slice, lat)
-    current_lines = "
-".join(f"▪ <b>Hiện tại:</b> {item}" for item in current_patterns)
+    current_lines = "\n".join(f"▪ <b>Hiện tại:</b> {item}" for item in current_patterns)
     transition_summary = _summarize_horizon_transitions(forecasts, lat)
     evolution_lines = _build_pattern_evolution(forecasts, lat)
 
     sec1_patterns = (
-        f"<b>1. Hệ thống hình thế ảnh hưởng tại {html.escape(airport_name)} ({html.escape(horizon_label)}):</b>
-"
-        f"• <b>Hình thế hiện tại / ngắn hạn tới:</b>
-"
-        f"{current_lines}
-"
-        f"{transition_summary}
-"
-        f"• <b>Diễn biến &amp; biến đổi hình thế theo giai đoạn trong khung {html.escape(horizon_label)}:</b>
-"
+        f"<b>1. Hệ thống hình thế ảnh hưởng tại {html.escape(airport_name)} ({html.escape(horizon_label)}):</b>\n"
+        f"• <b>Hình thế hiện tại / ngắn hạn tới:</b>\n"
+        f"{current_lines}\n"
+        f"{transition_summary}\n"
+        f"• <b>Diễn biến &amp; biến đổi hình thế theo giai đoạn trong khung {html.escape(horizon_label)}:</b>\n"
         f"{evolution_lines}"
     )
 
@@ -738,7 +731,7 @@ def generate_synoptic_outlook(
 
     if td["low_vis_slots"]:
         vis_preview = ", ".join(td["low_vis_slots"][:4])
-        more_vis = f" (+{len(td['low_vis_slots']) - 4} mốc)" if len(td['low_vis_slots']) > 4 else ""
+        more_vis = f" (+{len(td['low_vis_slots']) - 4} mốc)" if len(td["low_vis_slots"]) > 4 else ""
         td_vis_line = (
             f"• <b>Tầm nhìn:</b> Trung bình ~<b>{td['avg_vis_km']:.1f} km</b>, thấp nhất ~<b>{td['min_vis_km']:.1f} km</b> — "
             f"giờ thấp nhất: {vis_preview}{more_vis}."
@@ -753,14 +746,10 @@ def generate_synoptic_outlook(
     td_cloud_line = f"• <b>Mây &amp; Đối lưu:</b> {cloud_txt} — <i>Đối lưu: {conv_txt}</i>."
 
     sec2_today = (
-        f"<b>2. Thời tiết trong ngày ({target_date_str}):</b>
-"
-        f"{td_rain_line}
-"
-        f"{td_temp_line}
-"
-        f"{td_vis_line}
-"
+        f"<b>2. Thời tiết trong ngày ({target_date_str}):</b>\n"
+        f"{td_rain_line}\n"
+        f"{td_temp_line}\n"
+        f"{td_vis_line}\n"
         f"{td_cloud_line}"
     )
 
@@ -822,10 +811,8 @@ def generate_synoptic_outlook(
     if rainy_days:
         d10_rain_line = (
             f"• <b>Mưa:</b> Đáng chú ý các ngày <b>{', '.join(rainy_days)}</b> "
-            f"(PoP đỉnh <b>{hor_d['max_pop']:.0f}%</b>, dông tối đa <b>{hor_d['max_thunder']:.0f}%</b>):
-"
-            + "
-".join(rain_day_notes[:5])
+            f"(PoP đỉnh <b>{hor_d['max_pop']:.0f}%</b>, dông tối đa <b>{hor_d['max_thunder']:.0f}%</b>):\n"
+            + "\n".join(rain_day_notes[:5])
         )
     else:
         d10_rain_line = (
@@ -842,9 +829,7 @@ def generate_synoptic_outlook(
     if low_vis_day_notes:
         d10_vis_line = (
             f"• <b>Tầm nhìn:</b> Trung bình ~<b>{hor_d['avg_vis_km']:.1f} km</b>, thấp nhất ~<b>{hor_d['min_vis_km']:.1f} km</b> — "
-            f"các ngày giảm tầm nhìn:
-" + "
-".join(low_vis_day_notes[:5])
+            f"các ngày giảm tầm nhìn:\n" + "\n".join(low_vis_day_notes[:5])
         )
     else:
         d10_vis_line = (
@@ -853,18 +838,13 @@ def generate_synoptic_outlook(
         )
 
     sec3_horizon = (
-        f"<b>3. Xu hướng thời tiết trong {html.escape(horizon_label)}:</b>
-"
-        f"{d10_rain_line}
-"
-        f"{d10_temp_line}
-"
+        f"<b>3. Xu hướng thời tiết trong {html.escape(horizon_label)}:</b>\n"
+        f"{d10_rain_line}\n"
+        f"{d10_temp_line}\n"
         f"{d10_vis_line}"
     )
 
-    return "
-
-".join([sec1_patterns, sec2_today, sec3_horizon])
+    return "\n\n".join([sec1_patterns, sec2_today, sec3_horizon])
 
 
 @st.cache_data(ttl=10800, show_spinner=False)
