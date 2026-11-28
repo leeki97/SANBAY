@@ -272,8 +272,8 @@ def render_rp5_horizontal_table(
         ".rp5-table td.hour-cell, .rp5-table tbody td:not(.sticky-col):not(.cloud-hint-cell) { min-width: 40px !important; }"
         ".rp5-table td.cloud-hint-cell { white-space: normal !important; min-width: 72px !important; max-width: 80px !important; line-height: 1.2 !important; font-size: 11.5px !important; }"
         ".rp5-table .sticky-col { min-width: 130px !important; max-width: 165px !important; }"
-        ".rp5-table th.day-header { color: #1e293b !important; }"
-        ".rp5-table th.day-header.day-selected { background: #1d4ed8 !important; color: #ffffff !important; }"
+       ".rp5-table th.day-header { background: #1d4ed8 !important; color: #ffffff !important; }"
+        ".rp5-table th.day-header.day-selected { background: #1e40af !important; color: #ffffff !important; }"
         "</style>"
     )
 
