@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 AIRPORT_DATABASE: Dict[str, Dict[str, Any]] = {
-    {
+
     "Sân bay Thọ Xuân (VVTX)": {"lat": 19.9017, "lon": 105.4678, "code": "VVTX", "terrain": "valley_basin", "fog_bias_km": -0.8, "wind_cap_kmh": 4.0},
 
     "Sân bay Móng Cái (Quảng Ninh)": {"lat": 21.5200, "lon": 107.9700, "code": "VVMC", "terrain": "coastal", "fog_bias_km": -0.3, "wind_cap_kmh": 6.5},
