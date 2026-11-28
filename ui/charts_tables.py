@@ -266,11 +266,11 @@ def render_rp5_horizontal_table(
 
     scoped_css = (
         "<style>"
-        ".rp5-container { max-height: 820px !important; overflow: auto !important; }"
-        ".rp5-table { font-size: 15px !important; }"
-        ".rp5-table th, .rp5-table td { padding: 9px 11px !important; }"
-        ".rp5-table td.hour-cell, .rp5-table tbody td:not(.sticky-col) { min-width: 88px !important; }"
-        ".rp5-table .sticky-col { min-width: 195px !important; }"
+        ".rp5-container { max-height: 820px !important; overflow: auto !important; width: 100% !important; }"
+        ".rp5-table { font-size: 13.5px !important; width: max-content !important; min-width: 100% !important; }"
+        ".rp5-table th, .rp5-table td { padding: 7px 5px !important; white-space: nowrap !important; }"
+        ".rp5-table td.hour-cell, .rp5-table tbody td:not(.sticky-col) { min-width: 54px !important; }"
+        ".rp5-table .sticky-col { min-width: 155px !important; max-width: 165px !important; }"
         "</style>"
     )
 
