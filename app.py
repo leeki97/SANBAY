@@ -30,6 +30,8 @@ from meteorology import (
 )
 from ui.charts_tables import (
     enable_horizontal_drag_scroll,
+    filter_forecasts_by_day_24h,
+    get_selected_day_from_query,
     render_aviation_charts,
     render_rp5_horizontal_table,
 )
@@ -183,16 +185,35 @@ outlook_md = generate_synoptic_outlook(
 )
 st.markdown(f'<div class="summary-box">{outlook_md.replace(chr(10), "<br>")}</div>', unsafe_allow_html=True)
 
+selected_day_24h = get_selected_day_from_query()
+table_forecasts = filter_forecasts_by_day_24h(filtered_forecasts, selected_day_24h)
+active_horizon_label = f"24h ngày {selected_day_24h}" if selected_day_24h else horizon_label
+
 col_tbl_hdr, col_tbl_flt = st.columns([2.6, 1.4])
 with col_tbl_hdr:
-    st.subheader(f"📋 Bảng số liệu chi tiết từng giờ ({horizon_label})")
-    st.caption("💡 Nhấn giữ chuột trái và kéo ngang trực tiếp trên bảng • Đường viền đậm đánh dấu chuyển ngày mới.")
+    st.subheader(f"📋 Bảng số liệu chi tiết từng giờ ({active_horizon_label})")
+    st.caption(
+        "💡 Kích vào **Ngày trong tuần** để xem 24h ngày đó (kích lại để bỏ lọc) • "
+        "Nhấn giữ chuột trái và kéo ngang trực tiếp trên bảng • Đường viền đậm đánh dấu chuyển ngày mới."
+    )
 with col_tbl_flt:
     table_group = st.selectbox(
         "Nhóm chỉ tiêu hiển thị",
         options=TABLE_GROUP_OPTIONS,
         index=0,
     )
+
+if selected_day_24h:
+    col_day_info, col_day_btn = st.columns([4.2, 1])
+    with col_day_info:
+        st.info(
+            f"Đang hiển thị dữ liệu **24h** cho ngày **{selected_day_24h}**. "
+            "Kích lại vào tiêu đề ngày trên bảng hoặc bấm **Xem tất cả ngày** để quay lại toàn khung."
+        )
+    with col_day_btn:
+        if st.button("Xem tất cả ngày", key="clear_rp5_day_24h", width="stretch"):
+            st.query_params.pop("rp5_day", None)
+            st.rerun()
 
 st.markdown(
 '<div class="legend-strip">'
@@ -206,18 +227,18 @@ st.markdown(
 
 st.markdown(
     render_rp5_horizontal_table(
-        filtered_forecasts,
+        table_forecasts,
         wind_unit_text=wind_unit_label,
         cloud_unit=cloud_unit,
         group_filter=table_group,
     ),
     unsafe_allow_html=True,
 )
-drag_nonce = f"{airport_code}-{horizon_hours}-{wind_unit_label}-{cloud_unit}-{table_group}"
+drag_nonce = f"{airport_code}-{horizon_hours}-{selected_day_24h or 'all'}-{wind_unit_label}-{cloud_unit}-{table_group}"
 enable_horizontal_drag_scroll("rp5-container", render_nonce=drag_nonce)
 
-st.subheader(f"📈 Biểu đồ Nhiệt độ, Tầm nhìn & Lượng mưa ({horizon_label})")
-render_aviation_charts(filtered_forecasts, airport_name=selected_airport)
+st.subheader(f"📈 Biểu đồ Nhiệt độ, Tầm nhìn & Lượng mưa ({active_horizon_label})")
+render_aviation_charts(table_forecasts, airport_name=selected_airport)
 
 df_export = pd.DataFrame([
     {
@@ -237,16 +258,16 @@ df_export = pd.DataFrame([
         f"gio_{wind_unit_label}": fc.wind_speed_10m,
         f"gio_giat_{wind_unit_label}": fc.wind_gusts_10m,
     }
-    for fc in filtered_forecasts
+    for fc in table_forecasts
 ])
 
 csv_filename = slugify_airport_filename(
-    selected_airport, airport_code, horizon_hours
+    selected_airport, airport_code, len(table_forecasts) if selected_day_24h else horizon_hours
 )
 
 st.write("")
 st.download_button(
-    label=f"⬇️ Tải dữ liệu CSV ({horizon_label})",
+    label=f"⬇️ Tải dữ liệu CSV ({active_horizon_label})",
     data=df_export.to_csv(index=False).encode("utf-8-sig"),
     file_name=csv_filename,
     mime="text/csv",
