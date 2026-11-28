@@ -19,6 +19,27 @@ from meteorology import (
 )
 
 
+def get_selected_day_from_query() -> str | None:
+    try:
+        val = st.query_params.get("rp5_day", None)
+        if isinstance(val, list):
+            val = val[0] if val else None
+        return str(val).strip() if val else None
+    except Exception:
+        return None
+
+
+def filter_forecasts_by_day_24h(
+    forecasts: List[HourlyForecast], day_str: str | None
+) -> List[HourlyForecast]:
+    if not day_str:
+        return forecasts
+    matched = [
+        fc for fc in forecasts if parse_local_dt(fc.forecast_time).strftime("%d/%m") == day_str
+    ]
+    return matched if matched else forecasts
+
+
 def get_weather_icon(fc: HourlyForecast) -> str:
     if fc.thunder_probability >= 45:
         return "⛈️"
@@ -99,12 +120,23 @@ def render_rp5_horizontal_table(
         days_map.setdefault(day_label, []).append(fc)
 
     unit_label_pair = "ft / m" if cloud_unit == "ft" else "m / ft"
+    selected_day = get_selected_day_from_query()
 
     header_days = ['<th class="sticky-col sticky-top-day row-title">Ngày trong tuần</th>']
     for idx_day, (day_label, items) in enumerate(days_map.items()):
         day_sep = " day-start-col" if idx_day > 0 else ""
+        day_key = parse_local_dt(items[0].forecast_time).strftime("%d/%m") if items else ""
+        is_sel = " day-selected" if (selected_day and day_key == selected_day) else ""
+        tip_txt = (
+            f"Đang xem 24h ngày {day_key} — kích lại để xem tất cả"
+            if is_sel
+            else f"Kích để xem dự báo 24h ngày {day_key}"
+        )
         header_days.append(
-            f'<th colspan="{len(items)}" class="day-header sticky-top-day{day_sep}">{html.escape(day_label)}</th>'
+            f'<th colspan="{len(items)}" data-day-key="{html.escape(day_key)}" '
+            f'title="{html.escape(tip_txt)}" '
+            f'class="day-header sticky-top-day{day_sep}{is_sel}" style="cursor:pointer;">'
+            f'{html.escape(day_label)}</th>'
         )
 
     rows_by_key: Dict[str, List[str]] = {
@@ -262,7 +294,15 @@ def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render
         "setTimeout(() => { moved = false; }, 0);"
         "};"
         "const onClick = (e) => {"
-        "if (moved) { e.preventDefault(); e.stopPropagation(); }"
+        "if (moved) { e.preventDefault(); e.stopPropagation(); return; }"
+        "const th = e.target.closest('th.day-header[data-day-key]');"
+        "if (!th) return;"
+        "const clickedDay = th.dataset.dayKey;"
+        "if (!clickedDay) return;"
+        "const url = new URL(parentWin.location.href);"
+        "const cur = url.searchParams.get('rp5_day');"
+        "if (cur === clickedDay) { url.searchParams.delete('rp5_day'); } else { url.searchParams.set('rp5_day', clickedDay); }"
+        "parentWin.location.assign(url.toString());"
         "};"
         "el.addEventListener('mousedown', onMouseDown);"
         "el.addEventListener('mousemove', onMouseMove);"
