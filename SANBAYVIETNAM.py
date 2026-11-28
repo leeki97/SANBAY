@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-WEB APP DỰ BÁO MƯA & DÔNG HỆ THỐNG SÂN BAY VIỆT NAM - HOÀN CHỈNH v4.37.5
-(Cache 3h theo mốc :30, đổi đơn vị mây ft/m & gió km/h - m/s,
+WEB APP DỰ BÁO MƯA & DÔNG HỆ THỐNG SÂN BAY VIỆT NAM - HOÀN CHỈNH v4.38.0
+(Cache 3h theo mốc :30 + cache tầng xử lý mô hình/hình thế, đổi đơn vị mây ft/m & gió km/h - m/s,
 nhận diện hình thế hiện tại & gộp dải ngày biến đổi hình thế theo chuẩn synop,
 nhận diện tầng/loại mây khả dĩ & đối lưu Cu/Cb,
 tự động nạp các tab thuyết trình từ thư mục docs_Khi_tuong_hang_khong/,
-bảng ngang ghim Ngày/Giờ + phân tách ngày + cảnh báo ngưỡng + lọc nhóm thông số + kéo chuột ngang,
+bảng ngang ghim Ngày/Giờ + phân tách ngày + cảnh báo ngưỡng + lọc nhóm thông số + kéo chuột ngang ổn định,
 3 biểu đồ tối ưu mobile + đồng bộ hover + đường tham chiếu tầm nhìn, thuật toán chuyển tiếp mượt & đặc thù sân bay)
 """
 
@@ -254,7 +254,7 @@ def render_login_screen():
         with st.form("login_form"):
             username = st.text_input("Tên đăng nhập", value="admin")
             password = st.text_input("Mật khẩu", type="password")
-            submit = st.form_submit_button("Truy cập hệ thống", use_container_width=True)
+            submit = st.form_submit_button("Truy cập hệ thống", width="stretch")
             if submit:
                 if username == "admin" and password == "123":
                     st.session_state["logged_in"] = True
@@ -276,7 +276,8 @@ def safe_float(value: Any, default: float = 0.0) -> float:
     try:
         if pd.isna(value) or value is None or str(value).lower() == "nan":
             return default
-        return float(value)
+        val = float(value)
+        return default if (math.isnan(val) or math.isinf(val)) else val
     except (TypeError, ValueError):
         return default
 
@@ -285,9 +286,47 @@ def safe_int(value: Any, default: int = 0) -> int:
     try:
         if pd.isna(value) or value is None or str(value).lower() == "nan":
             return default
-        return int(float(value))
+        val = float(value)
+        return default if (math.isnan(val) or math.isinf(val)) else int(val)
     except (TypeError, ValueError):
         return default
+
+
+def _extract_series_with_fallback(
+    series: List[Any],
+    index: int,
+    fallback_series: List[Any] | None = None,
+    scale: float = 1.0,
+    default: float = 0.0,
+) -> float:
+    """Lấy giá trị an toàn từ chuỗi giờ; nếu thiếu/NaN thì dùng chuỗi dự phòng hoặc giá trị hợp lệ gần nhất."""
+    if 0 <= index < len(series):
+        raw = series[index]
+        if raw is not None and not (isinstance(raw, float) and (math.isnan(raw) or math.isinf(raw))) and str(raw).lower() != "nan":
+            try:
+                return float(raw)
+            except (TypeError, ValueError):
+                pass
+
+    if fallback_series and 0 <= index < len(fallback_series):
+        fb = fallback_series[index]
+        if fb is not None and not (isinstance(fb, float) and (math.isnan(fb) or math.isinf(fb))) and str(fb).lower() != "nan":
+            try:
+                return round(float(fb) * scale, 1)
+            except (TypeError, ValueError):
+                pass
+
+    for offset in range(1, len(series)):
+        for candidate_idx in (index - offset, index + offset):
+            if 0 <= candidate_idx < len(series):
+                cand = series[candidate_idx]
+                if cand is not None and not (isinstance(cand, float) and (math.isnan(cand) or math.isinf(cand))) and str(cand).lower() != "nan":
+                    try:
+                        return float(cand)
+                    except (TypeError, ValueError):
+                        pass
+
+    return default
 
 
 def parse_local_dt(dt_text: str) -> datetime:
@@ -1094,22 +1133,39 @@ def fetch_open_meteo(lat: float, lon: float, wind_unit: str = "kmh", cycle_key: 
 def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
     hourly = data["hourly"]
     times = hourly["time"]
+    n_len = len(times)
     forecasts: List[HourlyForecast] = []
+
+    rh2_series = hourly.get("relative_humidity_2m", [75.0] * n_len)
+    rh850_series = hourly.get("relative_humidity_850hPa", [])
+    rh700_series = hourly.get("relative_humidity_700hPa", [])
+    w700_series = hourly.get("vertical_velocity_700hPa", [])
+    temp_series = hourly.get("temperature_2m", [25.0] * n_len)
+    dew_series = hourly.get("dew_point_2m", [20.0] * n_len)
+    cloud_total_series = hourly.get("cloud_cover", [0.0] * n_len)
+    cloud_low_series = hourly.get("cloud_cover_low", [0.0] * n_len)
+    cape_series = hourly.get("cape", [0.0] * n_len)
+    wcode_series = hourly.get("weather_code", [0] * n_len)
+    vis_series = hourly.get("visibility", [10000.0] * n_len)
+
     for i, forecast_time in enumerate(times):
-        vis_val = safe_float(hourly.get("visibility", [0] * len(times))[i])
-        temp_val = safe_float(hourly.get("temperature_2m", [0] * len(times))[i])
-        dew_val = safe_float(hourly.get("dew_point_2m", [0] * len(times))[i])
-        cloud_total = safe_float(hourly.get("cloud_cover", [0] * len(times))[i])
-        cloud_low = safe_float(hourly.get("cloud_cover_low", [0] * len(times))[i])
-        cape_val = safe_float(hourly.get("cape", [0] * len(times))[i])
-        rh_850 = safe_float(hourly.get("relative_humidity_850hPa", [0] * len(times))[i])
-        w_700 = safe_float(hourly.get("vertical_velocity_700hPa", [0] * len(times))[i])
-        w_code = safe_int(hourly.get("weather_code", [0] * len(times))[i])
+        vis_val = _extract_series_with_fallback(vis_series, i, default=10000.0)
+        temp_val = _extract_series_with_fallback(temp_series, i, default=25.0)
+        dew_val = _extract_series_with_fallback(dew_series, i, default=min(temp_val - 2.0, 20.0))
+        rh2_val = clamp(_extract_series_with_fallback(rh2_series, i, default=75.0))
+        rh850_val = clamp(_extract_series_with_fallback(rh850_series, i, fallback_series=rh2_series, scale=0.88, default=rh2_val * 0.88))
+        rh700_val = clamp(_extract_series_with_fallback(rh700_series, i, fallback_series=rh2_series, scale=0.72, default=rh2_val * 0.72))
+        w700_val = _extract_series_with_fallback(w700_series, i, default=0.0)
+
+        cloud_total = clamp(_extract_series_with_fallback(cloud_total_series, i, default=0.0))
+        cloud_low = clamp(_extract_series_with_fallback(cloud_low_series, i, default=0.0))
+        cape_val = max(0.0, _extract_series_with_fallback(cape_series, i, default=0.0))
+        w_code = safe_int(wcode_series[i] if i < len(wcode_series) else 0)
 
         spread = max(0.1, temp_val - dew_val)
         espy_ft = (spread / 2.5) * 1000.0
         low_cloud_factor = 1.0 - 0.25 * smooth_weight(cloud_low, 40.0, 95.0)
-        lift_factor = 1.0 - 0.15 * smooth_weight(-w_700, 0.05, 0.40)
+        lift_factor = 1.0 - 0.15 * smooth_weight(-w700_val, 0.05, 0.40)
         cloud_base_ft = round(clamp(espy_ft * low_cloud_factor * lift_factor, 200.0, 25000.0), 0)
 
         convective_boost = 1.0 + 0.35 * (1.0 if w_code in (95, 96, 99) else 0.0)
@@ -1120,27 +1176,27 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
             HourlyForecast(
                 forecast_time=str(forecast_time),
                 temperature_2m=temp_val,
-                relative_humidity_2m=safe_float(hourly.get("relative_humidity_2m", [0] * len(times))[i]),
+                relative_humidity_2m=rh2_val,
                 dew_point_2m=dew_val,
-                precipitation_probability_model=safe_float(hourly.get("precipitation_probability", [0] * len(times))[i]),
-                precipitation=safe_float(hourly.get("precipitation", [0] * len(times))[i]),
-                rain=safe_float(hourly.get("rain", [0] * len(times))[i]),
-                showers=safe_float(hourly.get("showers", [0] * len(times))[i]),
+                precipitation_probability_model=clamp(_extract_series_with_fallback(hourly.get("precipitation_probability", [0.0] * n_len), i, default=0.0)),
+                precipitation=max(0.0, _extract_series_with_fallback(hourly.get("precipitation", [0.0] * n_len), i, default=0.0)),
+                rain=max(0.0, _extract_series_with_fallback(hourly.get("rain", [0.0] * n_len), i, default=0.0)),
+                showers=max(0.0, _extract_series_with_fallback(hourly.get("showers", [0.0] * n_len), i, default=0.0)),
                 weather_code=w_code,
                 cloud_cover=cloud_total,
                 cloud_cover_low=cloud_low,
-                cloud_cover_mid=safe_float(hourly.get("cloud_cover_mid", [0] * len(times))[i]),
-                cloud_cover_high=safe_float(hourly.get("cloud_cover_high", [0] * len(times))[i]),
+                cloud_cover_mid=clamp(_extract_series_with_fallback(hourly.get("cloud_cover_mid", [0.0] * n_len), i, default=0.0)),
+                cloud_cover_high=clamp(_extract_series_with_fallback(hourly.get("cloud_cover_high", [0.0] * n_len), i, default=0.0)),
                 visibility_raw=vis_val,
                 visibility_m=vis_val,
-                surface_pressure=safe_float(hourly.get("surface_pressure", [0] * len(times))[i]),
+                surface_pressure=_extract_series_with_fallback(hourly.get("surface_pressure", [1013.0] * n_len), i, default=1013.0),
                 cape=cape_val,
-                wind_speed_10m=safe_float(hourly.get("wind_speed_10m", [0] * len(times))[i]),
-                wind_direction_10m=safe_float(hourly.get("wind_direction_10m", [0] * len(times))[i]),
-                wind_gusts_10m=safe_float(hourly.get("wind_gusts_10m", [0] * len(times))[i]),
-                relative_humidity_850hPa=rh_850,
-                relative_humidity_700hPa=safe_float(hourly.get("relative_humidity_700hPa", [0] * len(times))[i]),
-                vertical_velocity_700hPa=w_700,
+                wind_speed_10m=max(0.0, _extract_series_with_fallback(hourly.get("wind_speed_10m", [0.0] * n_len), i, default=0.0)),
+                wind_direction_10m=_extract_series_with_fallback(hourly.get("wind_direction_10m", [0.0] * n_len), i, default=0.0) % 360.0,
+                wind_gusts_10m=max(0.0, _extract_series_with_fallback(hourly.get("wind_gusts_10m", [0.0] * n_len), i, default=0.0)),
+                relative_humidity_850hPa=rh850_val,
+                relative_humidity_700hPa=rh700_val,
+                vertical_velocity_700hPa=w700_val,
                 estimated_cloud_base_ft=cloud_base_ft,
                 estimated_cloud_top_ft=cloud_top_ft,
             )
@@ -1161,12 +1217,15 @@ def calibrate_visibility_and_wind(
     is_nom_season = terrain in ("valley_basin", "delta") and (2 <= month <= 4)
     is_dry_season = month in (11, 12, 1)
 
-    night_w = max(smooth_weight(hour, 24.0, 21.0) if hour >= 20 else 0.0, 1.0 - smooth_weight(hour, 5.0, 8.0))
+    evening_in = (1.0 - smooth_weight(hour, 19.0, 22.0)) if hour >= 19 else 0.0
+    morning_out = (1.0 - smooth_weight(hour, 5.0, 8.0)) if hour <= 8 else 0.0
+    night_w = max(evening_in, morning_out)
     rh_w = smooth_weight(fc.relative_humidity_2m, 80.0, 95.0)
     calm_w = night_w * rh_w * (1.2 if is_nom_season else 1.0)
     if calm_w > 0.05:
         cap_val = wind_cap_kmh if wind_unit == "kmh" else (wind_cap_kmh / 3.6)
-        blended_cap = fc.wind_speed_10m * (1.0 - min(calm_w, 0.85)) + min(fc.wind_speed_10m, cap_val) * min(calm_w, 0.85)
+        blend_factor = min(calm_w, 0.85)
+        blended_cap = fc.wind_speed_10m * (1.0 - blend_factor) + min(fc.wind_speed_10m, cap_val) * blend_factor
         fc.wind_speed_10m = round(blended_cap, 2)
 
     vis = fc.visibility_raw
@@ -1312,9 +1371,36 @@ def process_forecast_models(
                 else ("Trung bình" if fc.pop_calibrated >= 40 else "Thấp")
             )
         )
-        fc.confidence_note = "Open-Meteo (v4.37.5)"
+        fc.confidence_note = "Open-Meteo (v4.38.0)"
 
     return forecasts
+
+
+@st.cache_data(ttl=10800, show_spinner=False)
+def get_processed_airport_forecasts(
+    lat: float,
+    lon: float,
+    airport_code: str,
+    api_wind_unit: str,
+    current_cycle: str,
+) -> tuple[List[HourlyForecast], str]:
+    raw_data = fetch_open_meteo(
+        lat=lat,
+        lon=lon,
+        wind_unit=api_wind_unit,
+        cycle_key=current_cycle,
+    )
+    if not raw_data or "hourly" not in raw_data:
+        return [], current_cycle
+
+    airport_cfg = next(
+        (cfg for cfg in AIRPORT_DATABASE.values() if cfg.get("code") == airport_code),
+        {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 5.5},
+    )
+    parsed = parse_forecasts(raw_data)
+    processed = process_forecast_models(parsed, wind_unit=api_wind_unit, airport_cfg=airport_cfg)
+    fetched_at = str(raw_data.get("_fetched_at", current_cycle))
+    return processed, fetched_at
 
 
 # =========================
@@ -1487,11 +1573,11 @@ def render_rp5_horizontal_table(
         rows_by_key["cloud_high"].append(f'<td class="{sep_cls}">{fc.cloud_cover_high:.0f}%</td>')
         rows_by_key["cloud_base"].append(
             f'<td class="{sep_cls}" style="background:{get_ceiling_bg(fc.estimated_cloud_base_ft)};"><b>{base_main}</b><br>'
-            f'<span style="color:#64748b;font-size:11px;">{base_sub}</span></td>'
+            f'<small style="color:#64748b;">{base_sub}</small></td>'
         )
         rows_by_key["cloud_top"].append(
             f'<td class="{sep_cls}" style="background:#f8fafc;"><b>{top_main}</b><br>'
-            f'<span style="color:#64748b;font-size:11px;">{top_sub}</span></td>'
+            f'<small style="color:#64748b;">{top_sub}</small></td>'
         )
 
         rows_by_key["wind"].append(f'<td class="{sep_cls}">{wind_dir} {fc.wind_speed_10m:{fmt_wind}}</td>')
@@ -1527,42 +1613,55 @@ def render_rp5_horizontal_table(
     )
 
 
-def enable_horizontal_drag_scroll(container_class: str = "rp5-container") -> None:
+def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render_nonce: str = "") -> None:
+    nonce_safe = html.escape(render_nonce)
     js_code = (
         "<script>"
         "(function() {"
         "try {"
         "const parentDoc = window.parent.document;"
-        "function bindDragScroll() {"
-        f"const el = parentDoc.querySelector('.{container_class}');"
-        "if (!el || el.dataset.dragBound === '1') return;"
+        "const parentWin = window.parent;"
+        f"const nonce = '{nonce_safe}';"
+        "function bindAllContainers() {"
+        f"const els = parentDoc.querySelectorAll('.{container_class}');"
+        "els.forEach((el) => {"
+        "if (el.dataset.dragNonce === nonce && el.dataset.dragBound === '1') return;"
+        "el.dataset.dragNonce = nonce;"
         "el.dataset.dragBound = '1';"
         "el.style.cursor = 'grab';"
         "let isDown = false, startX = 0, scrollLeft = 0, moved = false;"
-        "el.addEventListener('mousedown', (e) => {"
+        "const onMouseDown = (e) => {"
         "if (e.button !== 0) return;"
         "isDown = true; moved = false;"
         "el.style.cursor = 'grabbing'; el.style.userSelect = 'none';"
         "startX = e.pageX - el.offsetLeft; scrollLeft = el.scrollLeft;"
-        "});"
-        "window.parent.addEventListener('mouseup', () => {"
-        "if (!isDown) return; isDown = false;"
-        "el.style.cursor = 'grab'; el.style.removeProperty('user-select');"
-        "setTimeout(() => { moved = false; }, 0);"
-        "});"
-        "el.addEventListener('mousemove', (e) => {"
+        "};"
+        "const onMouseMove = (e) => {"
         "if (!isDown) return;"
         "const x = e.pageX - el.offsetLeft;"
         "if (Math.abs(x - startX) > 4) moved = true;"
         "if (!moved) return;"
         "e.preventDefault();"
         "el.scrollLeft = scrollLeft - (x - startX) * 1.25;"
-        "});"
-        "el.addEventListener('click', (e) => {"
+        "};"
+        "const onMouseUp = () => {"
+        "if (!isDown) return; isDown = false;"
+        "el.style.cursor = 'grab'; el.style.removeProperty('user-select');"
+        "setTimeout(() => { moved = false; }, 0);"
+        "};"
+        "const onClick = (e) => {"
         "if (moved) { e.preventDefault(); e.stopPropagation(); }"
-        "}, true);"
+        "};"
+        "el.addEventListener('mousedown', onMouseDown);"
+        "el.addEventListener('mousemove', onMouseMove);"
+        "el.addEventListener('click', onClick, true);"
+        "parentWin.addEventListener('mouseup', onMouseUp, { once: false });"
+        "});"
         "}"
-        "bindDragScroll();"
+        "bindAllContainers();"
+        "const observer = new MutationObserver(() => bindAllContainers());"
+        "observer.observe(parentDoc.body, { childList: true, subtree: true });"
+        "setTimeout(() => observer.disconnect(), 4000);"
         "} catch (err) {}"
         "})();"
         "</script>"
@@ -1626,7 +1725,7 @@ def render_aviation_charts(forecasts: List[HourlyForecast], airport_name: str) -
         margin=dict(l=12, r=12, t=14, b=65),
         legend=bottom_legend,
     )
-    st.plotly_chart(fig_temp, use_container_width=True, config=chart_config)
+    st.plotly_chart(fig_temp, width="stretch", config=chart_config)
 
     st.markdown(f"**2. Tầm nhìn hiệu chỉnh (km)** — {airport_name}")
     max_vis_y = max(14.0, max(vis_km) + 2.0)
@@ -1664,7 +1763,7 @@ def render_aviation_charts(forecasts: List[HourlyForecast], airport_name: str) -
         margin=dict(l=12, r=12, t=14, b=65),
         legend=bottom_legend,
     )
-    st.plotly_chart(fig_vis, use_container_width=True, config=chart_config)
+    st.plotly_chart(fig_vis, width="stretch", config=chart_config)
 
     st.markdown(f"**3. Lượng mưa (mm)** — {airport_name}")
     fig_rain = go.Figure()
@@ -1686,7 +1785,7 @@ def render_aviation_charts(forecasts: List[HourlyForecast], airport_name: str) -
         margin=dict(l=12, r=12, t=14, b=65),
         legend=bottom_legend,
     )
-    st.plotly_chart(fig_rain, use_container_width=True, config=chart_config)
+    st.plotly_chart(fig_rain, width="stretch", config=chart_config)
 
 
 # =========================
@@ -1856,10 +1955,10 @@ next_cycle_dt = datetime.strptime(current_cycle, "%Y-%m-%d %H:%M").replace(tzinf
 col_title, col_action = st.columns([3.5, 1])
 with col_title:
     st.title("✈️ Dự báo Mưa, Dông & Khí tượng Sân bay Việt Nam")
-    st.caption(f"Phiên bản v4.37.5 • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
+    st.caption(f"Phiên bản v4.38.0 • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
 with col_action:
     st.write("")
-    if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", use_container_width=True):
+    if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", width="stretch"):
         show_model_presentation_modal()
 
 col_f1, col_f2, col_f3, col_f4 = st.columns([2.4, 1.4, 1.1, 1.2])
@@ -1896,18 +1995,18 @@ cloud_unit = CLOUD_UNIT_OPTIONS[cloud_unit_label]
 airport_cfg = AIRPORT_DATABASE[selected_airport]
 lat = float(airport_cfg["lat"])
 lon = float(airport_cfg["lon"])
+airport_code = str(airport_cfg.get("code", "VN"))
 api_wind_unit = "kmh" if wind_unit_label == "km/h" else "ms"
 
 try:
     with st.spinner(f"Đang tải và xử lý dữ liệu khí tượng cho {selected_airport}..."):
-        raw_data = fetch_open_meteo(
+        all_forecasts, fetched_at = get_processed_airport_forecasts(
             lat=lat,
             lon=lon,
-            wind_unit=api_wind_unit,
-            cycle_key=current_cycle,
+            airport_code=airport_code,
+            api_wind_unit=api_wind_unit,
+            current_cycle=current_cycle,
         )
-        all_forecasts = parse_forecasts(raw_data)
-        all_forecasts = process_forecast_models(all_forecasts, wind_unit=api_wind_unit, airport_cfg=airport_cfg)
 except Exception as exc:
     st.error(f"Không thể lấy dữ liệu từ Open-Meteo lúc này: {exc}")
     st.stop()
@@ -1916,10 +2015,9 @@ if not all_forecasts:
     st.warning("Không có dữ liệu dự báo hợp lệ.")
     st.stop()
 
-fetched_at = raw_data.get("_fetched_at", current_cycle)
 st.caption(
     f"🕒 Dữ liệu đồng bộ lúc: **{fetched_at}** • Chu kỳ 3h: `{current_cycle[11:]}` "
-    f"(Tự động làm mới sau `{next_cycle_dt.strftime('%H:%M')}`)"
+    f"(Tự động làm mới sau `{next_cycle_dt.strftime('%H:%M')}`) • *Chân/đỉnh mây là ước lượng mô hình NWP, không thay thế METAR/AWOS*"
 )
 
 horizon_hours = HORIZON_OPTIONS[horizon_label]
@@ -2011,7 +2109,8 @@ st.markdown(
     ),
     unsafe_allow_html=True,
 )
-enable_horizontal_drag_scroll("rp5-container")
+drag_nonce = f"{airport_code}-{horizon_hours}-{wind_unit_label}-{cloud_unit}-{table_group}"
+enable_horizontal_drag_scroll("rp5-container", render_nonce=drag_nonce)
 
 st.subheader(f"📈 Biểu đồ Nhiệt độ, Tầm nhìn & Lượng mưa ({horizon_label})")
 render_aviation_charts(filtered_forecasts, airport_name=selected_airport)
@@ -2038,7 +2137,7 @@ df_export = pd.DataFrame([
 ])
 
 csv_filename = slugify_airport_filename(
-    selected_airport, str(airport_cfg.get("code", "VN")), horizon_hours
+    selected_airport, airport_code, horizon_hours
 )
 
 st.write("")
