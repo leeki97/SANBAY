@@ -132,10 +132,12 @@ def render_rp5_horizontal_table(
             if is_sel
             else f"Kích để xem dự báo 24h ngày {day_key}"
         )
+        sel_style = "background:#1d4ed8;color:#ffffff;" if is_sel else ""
         header_days.append(
             f'<th colspan="{len(items)}" data-day-key="{html.escape(day_key)}" '
             f'title="{html.escape(tip_txt)}" '
-            f'class="day-header sticky-top-day{day_sep}{is_sel}" style="cursor:pointer;">'
+            f'class="day-header sticky-top-day{day_sep}{is_sel}" '
+            f'style="cursor:pointer;{sel_style}">'
             f'{html.escape(day_label)}</th>'
         )
 
@@ -266,6 +268,12 @@ def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render
         "const parentDoc = window.parent.document;"
         "const parentWin = window.parent;"
         f"const nonce = '{nonce_safe}';"
+        "function triggerStreamlitRerun() {"
+        "const btns = Array.from(parentDoc.querySelectorAll('button'));"
+        "const syncBtn = btns.find((b) => (b.innerText || '').includes('Đồng bộ ngày 24h') || (b.innerText || '').includes('Xem tất cả ngày'));"
+        "if (syncBtn) { syncBtn.click(); return; }"
+        "parentWin.location.reload();"
+        "}"
         "function bindAllContainers() {"
         f"const els = parentDoc.querySelectorAll('.{container_class}');"
         "els.forEach((el) => {"
@@ -299,10 +307,13 @@ def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render
         "if (!th) return;"
         "const clickedDay = th.dataset.dayKey;"
         "if (!clickedDay) return;"
+        "try {"
         "const url = new URL(parentWin.location.href);"
         "const cur = url.searchParams.get('rp5_day');"
         "if (cur === clickedDay) { url.searchParams.delete('rp5_day'); } else { url.searchParams.set('rp5_day', clickedDay); }"
-        "parentWin.location.assign(url.toString());"
+        "parentWin.history.replaceState({}, '', url.toString());"
+        "} catch (uErr) {}"
+        "triggerStreamlitRerun();"
         "};"
         "el.addEventListener('mousedown', onMouseDown);"
         "el.addEventListener('mousemove', onMouseMove);"
