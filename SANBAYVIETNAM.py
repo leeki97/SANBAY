@@ -1823,7 +1823,7 @@ def _render_default_presentation_tabs():
         )
 
 
-@st.dialog("📚 Thuyết trình Chi tiết Mô hình Dự báo & Công thức Khí tượng Hàng không", width="large")
+@st.dialog("📚 LÝ THUYẾT KHÍ TƯỢNG KHÔNG QUÂN", width="large")
 def show_model_presentation_modal():
     dynamic_tabs = load_presentation_tabs()
 
@@ -1859,7 +1859,7 @@ with col_title:
     st.caption(f"Phiên bản v4.37.5 • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
 with col_action:
     st.write("")
-    if st.button("📚 Thuyết trình Mô hình", use_container_width=True):
+    if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", use_container_width=True):
         show_model_presentation_modal()
 
 col_f1, col_f2, col_f3, col_f4 = st.columns([2.4, 1.4, 1.1, 1.2])
