@@ -212,7 +212,7 @@ def render_rp5_horizontal_table(
             hint_bg = "#f8fafc; color:#334155;"
 
         rows_by_key["hour"].append(f'<td class="hour-cell sticky-top-hour{sep_cls}">{dt.strftime("%H:%M")}</td>')
-        rows_by_key["icon"].append(f'<td class="{sep_cls}" style="font-size: 18px;">{get_weather_icon(fc)}</td>')
+        rows_by_key["icon"].append(f'<td class="{sep_cls}" style="font-size: 20px;">{get_weather_icon(fc)}</td>')
         rows_by_key["cloud_hint"].append(
             f'<td class="{sep_cls}" style="background:{hint_bg};">{html.escape(fc.cloud_type_hint)}</td>'
         )
@@ -264,7 +264,18 @@ def render_rp5_horizontal_table(
     body_rows_html = "".join(f"<tr>{''.join(rows_by_key[k])}</tr>" for k in active_keys)
     headers_html = "".join(header_days)
 
+    scoped_css = (
+        "<style>"
+        ".rp5-container { max-height: 820px !important; overflow: auto !important; }"
+        ".rp5-table { font-size: 15px !important; }"
+        ".rp5-table th, .rp5-table td { padding: 9px 11px !important; }"
+        ".rp5-table td.hour-cell, .rp5-table tbody td:not(.sticky-col) { min-width: 88px !important; }"
+        ".rp5-table .sticky-col { min-width: 195px !important; }"
+        "</style>"
+    )
+
     return (
+        f"{scoped_css}"
         '<div class="rp5-container">'
         '<table class="rp5-table">'
         f"<thead><tr>{headers_html}</tr></thead>"
