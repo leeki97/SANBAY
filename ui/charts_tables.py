@@ -296,7 +296,7 @@ def render_aviation_charts(forecasts: List[HourlyForecast], airport_name: str) -
         showspikes=True,
         spikemode="across",
         spikesnap="cursor",
-        tickformat="%H:%M\\n%d/%m",
+        tickformat="%H:%M<br>%d/%m",
     )
     bottom_legend = dict(
         orientation="h",
