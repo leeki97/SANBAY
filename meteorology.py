@@ -202,7 +202,7 @@ def classify_cloud_and_convection(fc: HourlyForecast) -> tuple[str, str]:
     rain_amt = max(fc.precipitation, fc.rain, fc.showers)
     lift = max(0.0, -fc.vertical_velocity_700hPa)
 
-    if fc.weather_code in (95, 96, 99) or (fc.cape >= 900.0 and lift >= 0.15 and top_m >= 8000.0):
+    if fc.weather_code in (95, 96, 99) or (fc.cape >= 900.0 and lift >= 0.15 and top_m >= 7500.0):
         conv_alert = "Nguy cơ Cb cao (dông/giông mạnh, cần vòng tránh)"
     elif fc.cape >= 450.0 and (lift >= 0.08 or rain_amt >= 0.5):
         conv_alert = "Đối lưu mạnh (Cu con / khả năng phát triển Cb)"
@@ -211,9 +211,9 @@ def classify_cloud_and_convection(fc: HourlyForecast) -> tuple[str, str]:
     else:
         conv_alert = "Ít đối lưu"
 
-    if fc.cloud_cover < 15.0 and fc.cloud_cover_low < 15.0 and fc.cloud_cover_mid < 15.0:
+    if fc.cloud_cover < 15.0 and fc.cloud_cover_low < 15.0 and fc.cloud_cover_mid < 15.0 and fc.cloud_cover_high < 20.0:
         cloud_hint = "Ít mây / quang mây"
-    elif (fc.weather_code in (95, 96, 99) or fc.cape >= 800.0) and top_m >= 7500.0:
+    elif (fc.weather_code in (95, 96, 99) or fc.cape >= 800.0) and top_m >= 7000.0:
         cloud_hint = "Nghi mây đối lưu sâu / Cb"
     elif base_m < 300.0 and fc.cloud_cover_low >= 50.0:
         if 0.0 < rain_amt < 0.6 and fc.relative_humidity_2m >= 85.0:
@@ -225,18 +225,18 @@ def classify_cloud_and_convection(fc: HourlyForecast) -> tuple[str, str]:
             cloud_hint = "Nghi mây Cu / Cu con (chân thấp)"
         else:
             cloud_hint = "Nghi mây Cu / Cufra (chân thấp)"
-    elif 750.0 < base_m <= 2500.0 and fc.cloud_cover_low >= 40.0:
+    elif 750.0 < base_m <= 2500.0 and fc.cloud_cover_low >= 40.0 and top_m < 6000.0:
         if rain_amt >= 0.8 and fc.cloud_cover_mid >= 50.0:
             cloud_hint = "Nghi mây Ns / Sc mưa"
         else:
             cloud_hint = "Nghi mây Sc (tầng thấp–trung)"
-    elif fc.cloud_cover_mid >= 45.0 and fc.cloud_cover_low < 45.0:
-        if rain_amt >= 0.5 or fc.relative_humidity_700hPa >= 75.0:
-            cloud_hint = "Nghi mây As / Ns (tầng trung)"
-        else:
-            cloud_hint = "Nghi mây Ac / As (tầng trung)"
-    elif fc.cloud_cover_high >= 45.0 and fc.cloud_cover_low < 35.0 and fc.cloud_cover_mid < 35.0:
+    elif fc.cloud_cover_high >= 45.0 and top_m >= 6000.0 and fc.cloud_cover_low < 35.0:
         cloud_hint = "Nghi mây cao (Ci / Cs / Cc)"
+    elif (fc.cloud_cover_mid >= 45.0 or (3000.0 <= top_m < 6000.0)) and fc.cloud_cover_low < 45.0 and top_m < 6000.0:
+        if rain_amt >= 0.5 or fc.relative_humidity_700hPa >= 75.0:
+            cloud_hint = "Nghi mây As / Ns (tầng trung ~3–6km)"
+        else:
+            cloud_hint = "Nghi mây Ac / As (tầng trung ~3–6km)"
     else:
         cloud_hint = "Mây hỗn hợp nhiều tầng"
 
@@ -902,6 +902,8 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
 
         cloud_total = clamp(_extract_series_with_fallback(cloud_total_series, i, default=0.0))
         cloud_low = clamp(_extract_series_with_fallback(cloud_low_series, i, default=0.0))
+        cloud_mid = clamp(_extract_series_with_fallback(hourly.get("cloud_cover_mid", [0.0] * n_len), i, default=0.0))
+        cloud_high = clamp(_extract_series_with_fallback(hourly.get("cloud_cover_high", [0.0] * n_len), i, default=0.0))
         cape_val = max(0.0, _extract_series_with_fallback(cape_series, i, default=0.0))
         w_code = safe_int(wcode_series[i] if i < len(wcode_series) else 0)
 
@@ -909,11 +911,27 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
         espy_ft = (spread / 2.5) * 1000.0
         low_cloud_factor = 1.0 - 0.25 * smooth_weight(cloud_low, 40.0, 95.0)
         lift_factor = 1.0 - 0.15 * smooth_weight(-w700_val, 0.05, 0.40)
-        cloud_base_ft = round(clamp(espy_ft * low_cloud_factor * lift_factor, 200.0, 25000.0), 0)
 
-        convective_boost = 1.0 + 0.35 * (1.0 if w_code in (95, 96, 99) else 0.0)
-        thickness = (1800.0 + cloud_total * 24.0 + min(cape_val, 1500.0) * 0.65) * convective_boost
-        cloud_top_ft = round(cloud_base_ft + max(1500.0, thickness), 0)
+        if cloud_low < 25.0 and cloud_mid >= 45.0 and cloud_high < 40.0:
+            # Mây tầng trung (Ac / As): chân thường ~8,000–13,000 ft (~2,400–4,000 m)
+            mid_base_ft = 8200.0 + 4200.0 * smooth_weight(rh700_val, 50.0, 90.0)
+            cloud_base_ft = round(clamp(mid_base_ft, 7500.0, 16500.0), 0)
+            mid_top_ft = cloud_base_ft + 2800.0 + 4200.0 * smooth_weight(cloud_mid, 45.0, 95.0)
+            cloud_top_ft = round(clamp(mid_top_ft, 10000.0, 20000.0), 0)
+        elif cloud_low < 35.0 and cloud_high >= 45.0:
+            # Mây tầng cao (Ci / Cs / Cc): đỉnh thường ~21,000–35,000 ft (~6,400–10,700 m)
+            high_base_ft = 18500.0 + 4000.0 * smooth_weight(cloud_high, 45.0, 95.0)
+            cloud_base_ft = round(clamp(high_base_ft, 18000.0, 26000.0), 0)
+            high_top_ft = cloud_base_ft + 3500.0 + 6500.0 * smooth_weight(cloud_high, 45.0, 95.0)
+            cloud_top_ft = round(clamp(high_top_ft, 21000.0, 38000.0), 0)
+        else:
+            cloud_base_ft = round(clamp(espy_ft * low_cloud_factor * lift_factor, 200.0, 25000.0), 0)
+            convective_boost = 1.0 + 0.35 * (1.0 if w_code in (95, 96, 99) else 0.0)
+            mid_lift_ft = 4500.0 * smooth_weight(cloud_mid, 50.0, 90.0) if cloud_low >= 35.0 else 0.0
+            high_lift_ft = 9000.0 * smooth_weight(cloud_high, 50.0, 90.0) if (cloud_low >= 35.0 or cloud_mid >= 40.0) else 0.0
+            conv_lift_ft = 12000.0 * smooth_weight(cape_val, 500.0, 2000.0)
+            thickness = (1800.0 + cloud_total * 24.0 + min(cape_val, 1500.0) * 0.65 + mid_lift_ft + high_lift_ft + conv_lift_ft) * convective_boost
+            cloud_top_ft = round(clamp(cloud_base_ft + max(1500.0, thickness), 1500.0, 42000.0), 0)
 
         forecasts.append(
             HourlyForecast(
@@ -928,8 +946,8 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
                 weather_code=w_code,
                 cloud_cover=cloud_total,
                 cloud_cover_low=cloud_low,
-                cloud_cover_mid=clamp(_extract_series_with_fallback(hourly.get("cloud_cover_mid", [0.0] * n_len), i, default=0.0)),
-                cloud_cover_high=clamp(_extract_series_with_fallback(hourly.get("cloud_cover_high", [0.0] * n_len), i, default=0.0)),
+                cloud_cover_mid=cloud_mid,
+                cloud_cover_high=cloud_high,
                 visibility_raw=vis_val,
                 visibility_m=vis_val,
                 surface_pressure=_extract_series_with_fallback(hourly.get("surface_pressure", [1013.0] * n_len), i, default=1013.0),
