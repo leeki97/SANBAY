@@ -1017,7 +1017,7 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
                 _extract_series_with_fallback(hourly.get("showers", [0.0] * n_len), i, default=0.0),
             )
             has_rain_now = raw_rain_est > 0.0
-            has_st_rain = has_rain_now and (cloud_low >= 35.0 or (cloud_cover >= 55.0 and cloud_low >= 20.0))
+            has_st_rain = has_rain_now and (cloud_low >= 35.0 or (cloud_total >= 55.0 and cloud_low >= 20.0))
             rain_base_factor = 1.0 - 0.40 * smooth_weight(raw_rain_est, 0.0, 3.0)
             cloud_base_ft = round(clamp(espy_ft * low_cloud_factor * lift_factor * rain_base_factor, 164.0 if has_st_rain else 200.0, 25000.0), 0)
             if has_st_rain:
