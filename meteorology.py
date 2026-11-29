@@ -936,18 +936,27 @@ def fetch_open_meteo(lat: float, lon: float, wind_unit: str = "kmh", cycle_key: 
         "wind_speed_unit": wind_unit,
         "precipitation_unit": "mm",
     }
-    max_retries = 3
-    for attempt in range(max_retries):
-        try:
-            response = requests.get(OPEN_METEO_URL, params=params, timeout=REQUEST_TIMEOUT)
-            response.raise_for_status()
-            payload = response.json()
-            payload["_fetched_at"] = datetime.now(ZoneInfo(TIMEZONE)).strftime("%H:%M %d/%m/%Y")
-            return payload
-        except requests.exceptions.RequestException as e:
-            if attempt == max_retries - 1:
-                raise e
-            time.sleep(2 * (attempt + 1))
+    req_timeout = min(float(REQUEST_TIMEOUT), 12.0) if REQUEST_TIMEOUT else 12.0
+    max_retries = 2
+    last_exc: Exception | None = None
+
+    with requests.Session() as session:
+        for attempt in range(max_retries):
+            try:
+                response = session.get(OPEN_METEO_URL, params=params, timeout=req_timeout)
+                response.raise_for_status()
+                payload = response.json()
+                if not isinstance(payload, dict) or "hourly" not in payload:
+                    raise ValueError("Phản hồi Open-Meteo thiếu trường 'hourly'")
+                payload["_fetched_at"] = datetime.now(ZoneInfo(TIMEZONE)).strftime("%H:%M %d/%m/%Y")
+                return payload
+            except Exception as e:
+                last_exc = e
+                if attempt < max_retries - 1:
+                    time.sleep(0.5 * (attempt + 1))
+
+    if last_exc is not None:
+        raise last_exc
     return {}
 
 
@@ -1285,19 +1294,23 @@ def get_processed_airport_forecasts(
     api_wind_unit: str,
     current_cycle: str,
 ) -> tuple[List[HourlyForecast], str]:
-    raw_data = fetch_open_meteo(
-        lat=lat,
-        lon=lon,
-        wind_unit=api_wind_unit,
-        cycle_key=current_cycle,
-    )
-    if not raw_data or "hourly" not in raw_data:
-        return [], current_cycle
-
     airport_cfg = next(
         (cfg for cfg in AIRPORT_DATABASE.values() if cfg.get("code") == airport_code),
         {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 5.5},
     )
+    try:
+        raw_data = fetch_open_meteo(
+            lat=lat,
+            lon=lon,
+            wind_unit=api_wind_unit,
+            cycle_key=current_cycle,
+        )
+    except Exception:
+        return [], current_cycle
+
+    if not raw_data or "hourly" not in raw_data:
+        return [], current_cycle
+
     parsed = parse_forecasts(raw_data)
     processed = process_forecast_models(parsed, wind_unit=api_wind_unit, airport_cfg=airport_cfg)
     fetched_at = str(raw_data.get("_fetched_at", current_cycle))
