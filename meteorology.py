@@ -267,23 +267,25 @@ def classify_cloud_and_convection(fc: HourlyForecast, thunder_prob: float | None
         cloud_hint = f"Nghi mây Cb + mây trung ({mid_label})" if has_mid_cloud else "Nghi mây Cb (đối lưu sâu, thường kèm dông)"
     elif is_cu_con:
         cloud_hint = f"Nghi mây Cu con + mây trung ({mid_label})" if has_mid_cloud else "Nghi mây Cu con (phát triển đối lưu, thường kèm dông)"
-    elif (rain_amt > 0.0 and base_m <= 160.0 and (fc.cloud_cover_low >= 35.0 or fc.cloud_cover >= 55.0)) or (base_m < 300.0 and fc.cloud_cover_low >= 50.0):
+    elif (
+        (rain_amt > 0.0 and base_m <= 120.0 and fc.cloud_cover_low >= 65.0 and fc.cloud_cover >= 75.0 and fc.relative_humidity_2m >= 88.0 and spread <= 1.8)
+        or (base_m <= 120.0 and fc.cloud_cover_low >= 75.0 and fc.relative_humidity_2m >= 90.0 and spread <= 1.5 and fc.visibility_m <= 4000.0)
+    ):
         if rain_amt > 0.0:
-            cloud_hint = "Nghi mây St mưa/phùn (chân mây thấp ~50–150m)"
-        elif fc.relative_humidity_2m >= 85.0:
-            cloud_hint = "Nghi mây St (trần mây thấp / mù ẩm)"
+            cloud_hint = "Nghi mây St mưa/phùn (chân mây thấp ~50–120m)"
         else:
-            cloud_hint = "Nghi mây St / Cufra thấp (ảnh hưởng hạ cánh)"
+            cloud_hint = "Nghi mây St (trần mây thấp / mù ẩm)"
+    elif (rain_amt > 0.0 and base_m <= 220.0 and fc.cloud_cover_low >= 35.0) or (base_m < 300.0 and fc.cloud_cover_low >= 50.0):
+        cloud_hint = "Nghi mây Cufra / St thấp (ảnh hưởng hạ cánh)"
     elif 300.0 <= base_m <= 750.0 and fc.cloud_cover_low >= 45.0:
         if fc.cape >= 250.0 or lift >= 0.07:
             cloud_hint = "Nghi mây Cu con (chân thấp, có thể kèm dông)"
         else:
             cloud_hint = "Nghi mây Cu / Cufra (chân thấp)"
-    elif 750.0 < base_m <= 2500.0 and fc.cloud_cover_low >= 40.0 and top_m < 6000.0:
-        if rain_amt >= 0.8 and fc.cloud_cover_mid >= 50.0:
-            cloud_hint = "Nghi mây Ns / Sc mưa"
-        else:
-            cloud_hint = "Nghi mây Sc (tầng thấp–trung)"
+    elif base_m < 2500.0 and fc.cloud_cover_low >= 40.0 and rain_amt >= 0.5 and (fc.cloud_cover_mid >= 50.0 or top_m >= 5000.0):
+        cloud_hint = "Nghi mây Ns (mây dày, mưa kéo dài)"
+    elif 300.0 <= base_m < 2500.0 and fc.cloud_cover_low >= 40.0 and top_m < 6000.0 and rain_amt < 0.2:
+        cloud_hint = "Nghi mây Sc (tầng thấp, ít/không mưa)"
     elif fc.cloud_cover_high >= 45.0 and top_m >= 6000.0 and fc.cloud_cover_low < 35.0:
         cloud_hint = "Nghi mây cao (Ci / Cs / Cc)"
     elif (fc.cloud_cover_mid >= 45.0 or (3000.0 <= top_m < 6000.0)) and fc.cloud_cover_low < 45.0 and top_m < 6000.0:
@@ -1182,7 +1184,6 @@ def process_forecast_models(
         fc.instability_score = clamp(cape_score * daytime_factor * seasonal_factor)
         fc.lifting_score = clamp(max(0.0, -fc.vertical_velocity_700hPa) * 100.0)
 
-        # Đánh giá mức độ bão hòa ẩm dưới chân mây cho mưa tại chỗ (dông có thể xảy ra nhưng không nhất thiết mưa nhiều tại trạm)
         subcloud_wet = (
             0.55 * smooth_weight(fc.relative_humidity_850hPa, 55.0, 88.0)
             + 0.45 * (1.0 - smooth_weight(spread, 1.5, 6.5))
@@ -1202,7 +1203,6 @@ def process_forecast_models(
         )
         prob = sigmoid(z) * 100.0
 
-        # Tính xác suất dông trước để đồng bộ nhãn mây và cảnh báo đối lưu trên cùng mốc giờ
         thunder_weather_code = fc.weather_code in (95, 96, 99)
         thunder_z = (
             -7.10
@@ -1229,7 +1229,6 @@ def process_forecast_models(
         if rain_amount < 0.1:
             dry_air_cap = 22.0 + 33.0 * smooth_weight(fc.relative_humidity_850hPa, 50.0, 85.0)
             low_cloud_cap = 18.0 + 42.0 * smooth_weight(fc.cloud_score, 20.0, 75.0)
-            # Khi có đối lưu/dông nhưng không khí còn khô hoặc chênh nhiệt-điểm sương lớn, xác suất mưa tại chỗ vẫn giữ mức vừa/thấp
             dry_conv_factor = 0.55 + 0.45 * subcloud_wet
             prob = min(prob, max(dry_air_cap, low_cloud_cap)) * dry_conv_factor
             if rain_amount == 0.0:
@@ -1238,7 +1237,6 @@ def process_forecast_models(
                 elif "Nghi mây cao" in fc.cloud_type_hint and fc.cloud_cover_low < 20.0:
                     prob = min(prob, 10.0)
                 elif "Cb" in fc.cloud_type_hint or "Cu con" in fc.cloud_type_hint:
-                    # Dông có thể xảy ra nhưng chưa chắc mưa tại chỗ: giới hạn PoP theo mức ẩm tầng thấp & spread
                     conv_pop_cap = 20.0 + 35.0 * subcloud_wet
                     prob = min(prob, conv_pop_cap)
         if rain_amount >= 0.5 and model_pop >= 50:
@@ -1258,32 +1256,6 @@ def process_forecast_models(
         fc.confidence_note = "Open-Meteo (v4.39.0)"
 
     return forecasts
-
-
-@st.cache_data(ttl=10800, show_spinner=False)
-def fetch_open_meteo(lat: float, lon: float, wind_unit: str = "kmh", cycle_key: str = "") -> Dict[str, Any]:
-    params = {
-        "latitude": lat,
-        "longitude": lon,
-        "hourly": ",".join(HOURLY_VARIABLES),
-        "timezone": TIMEZONE,
-        "forecast_days": FORECAST_DAYS,
-        "wind_speed_unit": wind_unit,
-        "precipitation_unit": "mm",
-    }
-    max_retries = 3
-    for attempt in range(max_retries):
-        try:
-            response = requests.get(OPEN_METEO_URL, params=params, timeout=REQUEST_TIMEOUT)
-            response.raise_for_status()
-            payload = response.json()
-            payload["_fetched_at"] = datetime.now(ZoneInfo(TIMEZONE)).strftime("%H:%M %d/%m/%Y")
-            return payload
-        except requests.exceptions.RequestException as e:
-            if attempt == max_retries - 1:
-                raise e
-            time.sleep(2 * (attempt + 1))
-    return {}
 
 
 @st.cache_data(ttl=10800, show_spinner=False)
