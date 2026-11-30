@@ -66,6 +66,7 @@ class HourlyForecast:
     thunder_probability: float = 0.0
     rain_level: str = ""
     confidence_note: str = ""
+    drizzle_risk: bool = False
 
 
 def safe_float(value: Any, default: float = 0.0) -> float:
@@ -204,13 +205,64 @@ def is_mist_or_fog_condition(fc: HourlyForecast, lat: float | None = None) -> bo
     return vis_km < 6.0 and spread <= spread_max and fc.relative_humidity_2m >= rh_min
 
 
-def classify_cloud_and_convection(fc: HourlyForecast, thunder_prob: float | None = None) -> tuple[str, str]:
+def detect_drizzle_condition(fc: HourlyForecast, lat: float | None = None) -> tuple[bool, str]:
+    """
+    Nhận diện nguy cơ mưa phùn nhẹ (-DZ) / mù ướt sát mặt đất
+    ngay cả khi lượng mưa lưới NWP trả về 0.0 mm.
+    """
+    rain_amt = max(fc.precipitation, fc.rain, fc.showers)
+    if rain_amt >= 0.2:
+        return False, ""
+
+    spread = dewpoint_spread(fc.temperature_2m, fc.dew_point_2m)
+    base_m = fc.estimated_cloud_base_ft * 0.3048
+    vis_km = fc.visibility_m / 1000.0
+    dt = parse_local_dt(fc.forecast_time)
+
+    # Bắc Bộ & Bắc Trung Bộ (lat >= 17.5) rất đặc trưng mưa phùn gió mùa / lệch Đông
+    is_north_central = lat is None or lat >= 17.5
+    rh_threshold = 88.0 if is_north_central else 91.0
+    spread_threshold = 1.6 if is_north_central else 1.1
+
+    # Gió có thành phần Bắc - Đông Bắc - Đông đưa ẩm từ biển vào đất liền
+    moist_onshore_wind = (345.0 <= fc.wind_direction_10m or fc.wind_direction_10m <= 130.0) and fc.wind_speed_10m <= 28.0
+
+    # Lớp mây thấp / mù sát mặt đất dày đặc, không phải đối lưu sâu
+    low_stratus_deck = (
+        fc.cloud_cover_low >= 60.0
+        and (base_m <= 500.0 or base_m == 0.0)
+        and fc.cape < 220.0
+    )
+
+    favorable_hour = (dt.hour <= 9) or (dt.hour >= 20)
+
+    has_drizzle_signal = (
+        fc.relative_humidity_2m >= rh_threshold
+        and spread <= spread_threshold
+        and (low_stratus_deck or (vis_km <= 6.5 and fc.cloud_cover_low >= 50.0))
+        and (moist_onshore_wind or fc.relative_humidity_850hPa >= 75.0)
+    )
+
+    if has_drizzle_signal:
+        if favorable_hour and (spread <= 1.1 or vis_km <= 4.5 or (0.0 < base_m <= 260.0)):
+            return True, "Nguy cơ mưa phùn nhẹ (-DZ) / mù ướt sát mặt đất (mô hình NWP dễ bỏ sót lượng mưa < 0.2mm)"
+        return True, "Khả năng xuất hiện mưa phùn cục bộ / mù ẩm tầng thấp"
+
+    return False, ""
+
+
+def classify_cloud_and_convection(
+    fc: HourlyForecast,
+    thunder_prob: float | None = None,
+    lat: float | None = None,
+) -> tuple[str, str]:
     base_m = fc.estimated_cloud_base_ft * 0.3048
     top_m = fc.estimated_cloud_top_ft * 0.3048
     rain_amt = max(fc.precipitation, fc.rain, fc.showers)
     spread = dewpoint_spread(fc.temperature_2m, fc.dew_point_2m)
     lift = max(0.0, -fc.vertical_velocity_700hPa)
     t_prob = fc.thunder_probability if thunder_prob is None else thunder_prob
+    is_drizzle, _ = detect_drizzle_condition(fc, lat)
 
     is_cb = (
         fc.weather_code in (95, 96, 99)
@@ -271,21 +323,29 @@ def classify_cloud_and_convection(fc: HourlyForecast, thunder_prob: float | None
         (rain_amt > 0.0 and base_m <= 120.0 and fc.cloud_cover_low >= 65.0 and fc.cloud_cover >= 75.0 and fc.relative_humidity_2m >= 88.0 and spread <= 1.8)
         or (base_m <= 120.0 and fc.cloud_cover_low >= 75.0 and fc.relative_humidity_2m >= 90.0 and spread <= 1.5 and fc.visibility_m <= 4000.0)
     ):
-        if rain_amt > 0.0:
+        if rain_amt > 0.0 or is_drizzle:
             cloud_hint = "Nghi mây St mưa/phùn (chân mây thấp ~50–120m)"
         else:
             cloud_hint = "Nghi mây St (trần mây thấp / mù ẩm)"
     elif (rain_amt > 0.0 and base_m <= 220.0 and fc.cloud_cover_low >= 35.0) or (base_m < 300.0 and fc.cloud_cover_low >= 50.0):
-        cloud_hint = "Nghi mây Cufra / St thấp (ảnh hưởng hạ cánh)"
+        if is_drizzle:
+            cloud_hint = "Nghi mây St / Cufra thấp (có thể kèm mưa phùn nhẹ)"
+        else:
+            cloud_hint = "Nghi mây Cufra / St thấp (ảnh hưởng hạ cánh)"
     elif 300.0 <= base_m <= 750.0 and fc.cloud_cover_low >= 45.0:
         if fc.cape >= 250.0 or lift >= 0.07:
             cloud_hint = "Nghi mây Cu con (chân thấp, có thể kèm dông)"
+        elif is_drizzle:
+            cloud_hint = "Nghi mây St / Cufra chân thấp (ẩm cao, có thể mưa phùn)"
         else:
             cloud_hint = "Nghi mây Cu / Cufra (chân thấp)"
     elif base_m < 2500.0 and fc.cloud_cover_low >= 40.0 and rain_amt >= 0.5 and (fc.cloud_cover_mid >= 50.0 or top_m >= 5000.0):
         cloud_hint = "Nghi mây Ns (mây dày, mưa kéo dài)"
     elif 300.0 <= base_m < 2500.0 and fc.cloud_cover_low >= 40.0 and top_m < 6000.0 and rain_amt < 0.2:
-        cloud_hint = "Nghi mây Sc (tầng thấp, ít/không mưa)"
+        if is_drizzle:
+            cloud_hint = "Nghi mây St / Sc thấp (ẩm cao, có thể mưa phùn rải rác)"
+        else:
+            cloud_hint = "Nghi mây Sc (tầng thấp, ít/không mưa)"
     elif fc.cloud_cover_high >= 45.0 and top_m >= 6000.0 and fc.cloud_cover_low < 35.0:
         cloud_hint = "Nghi mây cao (Ci / Cs / Cc)"
     elif (fc.cloud_cover_mid >= 45.0 or (3000.0 <= top_m < 6000.0)) and fc.cloud_cover_low < 45.0 and top_m < 6000.0:
@@ -317,6 +377,7 @@ def _analyze_day_synoptic(slice_forecasts: List[HourlyForecast], lat: float) -> 
             "p_delta": 0.0,
             "ne_ratio": 0.0,
             "cold_surge_wet": 0,
+            "drizzle_hits": 0,
             "e_hits": 0,
             "strong_hits": 0,
             "fog_hits": 0,
@@ -344,6 +405,12 @@ def _analyze_day_synoptic(slice_forecasts: List[HourlyForecast], lat: float) -> 
         if (20.0 <= fc.wind_direction_10m <= 115.0)
         and fc.relative_humidity_850hPa >= 78.0
         and (fc.cloud_cover_low >= 60.0 or max(fc.precipitation, fc.rain, fc.showers) >= 0.3)
+    )
+
+    drizzle_hits = sum(
+        1
+        for fc in slice_forecasts
+        if getattr(fc, "drizzle_risk", False) or detect_drizzle_condition(fc, lat)[0]
     )
 
     sw_hits = sum(
@@ -425,12 +492,14 @@ def _analyze_day_synoptic(slice_forecasts: List[HourlyForecast], lat: float) -> 
                 trend_txt = f"nội ngày {p_delta:+.1f} hPa"
 
             sub_parts = [f"gió B–ĐB ~{ne_ratio * 100:.0f}%", trend_txt]
-            if cold_surge_wet >= 2:
-                sub_parts.append(f"lệch Đông ẩm ({cold_surge_wet} mốc mây thấp/mưa rải rác)")
+            wet_cnt = max(cold_surge_wet, drizzle_hits)
+            if wet_cnt >= 2:
+                sub_parts.append(f"lệch Đông ẩm ({wet_cnt} mốc mây thấp/mưa phùn)")
             synoptic_found.append(f"{main_system} ({', '.join(sub_parts)})")
-        elif cold_surge_wet >= 2:
+        elif max(cold_surge_wet, drizzle_hits) >= 2:
+            wet_cnt = max(cold_surge_wet, drizzle_hits)
             main_system = "KKL lệch Đông / gió ĐB ẩm"
-            synoptic_found.append(f"{main_system} ({cold_surge_wet} mốc mây thấp/mưa rải rác)")
+            synoptic_found.append(f"{main_system} ({wet_cnt} mốc mây thấp/mưa phùn)")
 
     if zone == "south" and dominant_month in (11, 12, 1, 2, 3) and ne_ratio >= 0.25:
         if main_system == "Trường áp suy yếu, hoàn lưu gió nhẹ":
@@ -467,6 +536,8 @@ def _analyze_day_synoptic(slice_forecasts: List[HourlyForecast], lat: float) -> 
 
     if fog_hits >= 2:
         synoptic_found.append(f"Sương mù / mù ẩm giảm tầm nhìn ({fog_hits} mốc đêm–sáng)")
+    elif drizzle_hits >= 1:
+        synoptic_found.append(f"Nguy cơ mưa phùn nhẹ / mù ướt sát mặt đất ({drizzle_hits} mốc)")
 
     return {
         "main_system": main_system,
@@ -474,6 +545,7 @@ def _analyze_day_synoptic(slice_forecasts: List[HourlyForecast], lat: float) -> 
         "p_delta": p_delta,
         "ne_ratio": ne_ratio,
         "cold_surge_wet": cold_surge_wet,
+        "drizzle_hits": drizzle_hits,
         "e_hits": e_hits,
         "strong_hits": strong_hits,
         "fog_hits": fog_hits,
@@ -615,10 +687,10 @@ def _build_pattern_evolution(forecasts: List[HourlyForecast], lat: float) -> str
                 detail_parts.append(f"áp biến đổi {step_dp:+.1f} hPa/ngày")
 
         extras: List[str] = []
-        wet_list = [r["cold_surge_wet"] for r in grp if r["cold_surge_wet"] >= 2]
+        wet_list = [max(r["cold_surge_wet"], r.get("drizzle_hits", 0)) for r in grp if max(r["cold_surge_wet"], r.get("drizzle_hits", 0)) >= 2]
         if wet_list and "lệch Đông" not in main_sys:
             wet_txt = f"{wet_list[0]}" if len(wet_list) == 1 else f"{min(wet_list)}–{max(wet_list)}"
-            extras.append(f"đới gió ĐB ẩm gây mây thấp/mưa rải rác ({wet_txt} mốc)")
+            extras.append(f"đới gió ĐB ẩm gây mây thấp/mưa phùn ({wet_txt} mốc)")
 
         e_list = [r["e_hits"] for r in grp if r["e_hits"] >= 2]
         if e_list and "Nhiễu động" not in main_sys:
@@ -679,6 +751,7 @@ def _summarize_weather_slice(slice_forecasts: List[HourlyForecast], lat: float |
     vis_km_list = [fc.visibility_m / 1000.0 for fc in slice_forecasts]
 
     rainy_slots: List[str] = []
+    drizzle_slots: List[str] = []
     conv_dry_slots: List[str] = []
     low_vis_candidates: List[tuple[float, str]] = []
     cloud_hints: List[str] = []
@@ -688,6 +761,7 @@ def _summarize_weather_slice(slice_forecasts: List[HourlyForecast], lat: float |
         dt = parse_local_dt(fc.forecast_time)
         rain_val = max(fc.precipitation, fc.rain, fc.showers)
         vis_km = fc.visibility_m / 1000.0
+        is_dz = getattr(fc, "drizzle_risk", False) or detect_drizzle_condition(fc, lat)[0]
 
         if fc.cloud_type_hint:
             cloud_hints.append(fc.cloud_type_hint)
@@ -696,6 +770,10 @@ def _summarize_weather_slice(slice_forecasts: List[HourlyForecast], lat: float |
 
         if fc.pop_calibrated >= 45 or rain_val >= 0.5:
             rainy_slots.append(f"{dt.strftime('%d/%m %H:%M')} ({rain_val:.1f}mm, PoP {fc.pop_calibrated:.0f}%)")
+        elif is_dz and rain_val < 0.2:
+            drizzle_slots.append(
+                f"{dt.strftime('%d/%m %H:%M')} (RH {fc.relative_humidity_2m:.0f}%, T-Td {dewpoint_spread(fc.temperature_2m, fc.dew_point_2m):.1f}°C)"
+            )
         elif fc.thunder_probability >= 35 and rain_val < 0.5:
             conv_dry_slots.append(
                 f"{dt.strftime('%d/%m %H:%M')} (dông {fc.thunder_probability:.0f}%, mưa {rain_val:.1f}mm, PoP {fc.pop_calibrated:.0f}%)"
@@ -724,6 +802,7 @@ def _summarize_weather_slice(slice_forecasts: List[HourlyForecast], lat: float |
         "max_pop": max(pops),
         "max_thunder": max(thunders),
         "rainy_slots": rainy_slots,
+        "drizzle_slots": drizzle_slots,
         "conv_dry_slots": conv_dry_slots,
         "min_vis_km": min(vis_km_list),
         "avg_vis_km": sum(vis_km_list) / len(vis_km_list),
@@ -783,6 +862,13 @@ def generate_synoptic_outlook(
             f"PoP đỉnh <b>{td['max_pop']:.0f}%</b>, dông tối đa <b>{td['max_thunder']:.0f}%</b>)."
         )
 
+    if td.get("drizzle_slots"):
+        dz_preview = ", ".join(td["drizzle_slots"][:4])
+        more_dz = f" (+{len(td['drizzle_slots']) - 4} mốc)" if len(td["drizzle_slots"]) > 4 else ""
+        rain_parts.append(
+            f"  <i>(Cảnh báo mưa phùn nhẹ / mù ướt lớp biên dù NWP báo mưa ~0mm: {dz_preview}{more_dz})</i>"
+        )
+
     if td["conv_dry_slots"]:
         dry_preview = ", ".join(td["conv_dry_slots"][:3])
         rain_parts.append(
@@ -822,6 +908,7 @@ def generate_synoptic_outlook(
 
     daily_summary: Dict[str, Dict[str, Any]] = {}
     rainy_days: List[str] = []
+    drizzle_days: List[str] = []
     conv_only_days: List[str] = []
     rain_day_notes: List[str] = []
     low_vis_day_notes: List[str] = []
@@ -831,6 +918,7 @@ def generate_synoptic_outlook(
         day_str = dt.strftime("%d/%m")
         rain_val = max(fc.precipitation, fc.rain, fc.showers)
         vis_km = fc.visibility_m / 1000.0
+        is_dz = getattr(fc, "drizzle_risk", False) or detect_drizzle_condition(fc, lat)[0]
 
         b = daily_summary.setdefault(
             day_str,
@@ -839,6 +927,7 @@ def generate_synoptic_outlook(
                 "thunders": [],
                 "rains": [],
                 "rain_hours": [],
+                "drizzle_hours": [],
                 "dry_thunder_hours": [],
                 "min_vis_km": 999.0,
                 "low_vis_items": [],
@@ -851,6 +940,8 @@ def generate_synoptic_outlook(
 
         if fc.pop_calibrated >= 45 or rain_val >= 0.5:
             b["rain_hours"].append(f"{dt.strftime('%H:%M')} ({rain_val:.1f}mm)")
+        elif is_dz and rain_val < 0.2:
+            b["drizzle_hours"].append(f"{dt.strftime('%H:%M')} (mưa phùn/mù ướt)")
         elif fc.thunder_probability >= 35:
             b["dry_thunder_hours"].append(f"{dt.strftime('%H:%M')} (dông {fc.thunder_probability:.0f}%, mưa {rain_val:.1f}mm)")
 
@@ -868,6 +959,12 @@ def generate_synoptic_outlook(
             rain_day_notes.append(
                 f"▪ <b>{day_str}:</b> mưa ~{day_total_rain:.1f}mm, PoP đỉnh {day_max_pop:.0f}%, dông {day_max_thunder:.0f}%{hrs_txt}"
             )
+        elif m["drizzle_hours"]:
+            drizzle_days.append(day_str)
+            dz_hrs = f" — mốc phùn/mù ướt: {', '.join(m['drizzle_hours'][:3])}"
+            rain_day_notes.append(
+                f"▪ <b>{day_str}:</b> nguy cơ mưa phùn nhẹ / mù ướt sát mặt đất (PoP hiệu chỉnh {day_max_pop:.0f}%){dz_hrs}"
+            )
         elif day_max_thunder >= 40:
             conv_only_days.append(day_str)
             d_hrs = f" — mốc đối lưu/dông: {', '.join(m['dry_thunder_hours'][:3])}" if m["dry_thunder_hours"] else ""
@@ -884,11 +981,14 @@ def generate_synoptic_outlook(
 
     hor_d = _summarize_weather_slice(forecasts, lat)
 
-    if rainy_days or conv_only_days:
-        highlight_days = rainy_days if rainy_days else conv_only_days
-        extra_conv_note = ""
-        if rainy_days and conv_only_days:
-            extra_conv_note = f"; các ngày có tín hiệu dông/đối lưu nhưng mưa tại chỗ ít hơn: <b>{', '.join(conv_only_days)}</b>"
+    if rainy_days or drizzle_days or conv_only_days:
+        highlight_days = rainy_days if rainy_days else (drizzle_days if drizzle_days else conv_only_days)
+        extra_notes: List[str] = []
+        if rainy_days and drizzle_days:
+            extra_notes.append(f"các ngày có nguy cơ mưa phùn nhẹ / mù ướt: <b>{', '.join(drizzle_days)}</b>")
+        if (rainy_days or drizzle_days) and conv_only_days:
+            extra_notes.append(f"các ngày có tín hiệu dông/đối lưu nhưng mưa tại chỗ ít hơn: <b>{', '.join(conv_only_days)}</b>")
+        extra_conv_note = ("; " + "; ".join(extra_notes)) if extra_notes else ""
         d10_rain_line = (
             f"• <b>Mưa &amp; Dông:</b> Đáng chú ý các ngày <b>{', '.join(highlight_days)}</b>{extra_conv_note} "
             f"(PoP đỉnh <b>{hor_d['max_pop']:.0f}%</b>, dông tối đa <b>{hor_d['max_thunder']:.0f}%</b>):\n"
@@ -1127,8 +1227,9 @@ def process_forecast_models(
     wind_unit: str = "kmh",
     airport_cfg: Dict[str, Any] | None = None,
 ) -> List[HourlyForecast]:
-    cfg = airport_cfg or {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 5.5}
+    cfg = airport_cfg or {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 5.5, "lat": 20.0}
     terrain = cfg.get("terrain", "delta")
+    lat = float(cfg.get("lat", 20.0))
 
     for fc in forecasts:
         calibrate_visibility_and_wind(fc, cfg, wind_unit)
@@ -1223,7 +1324,13 @@ def process_forecast_models(
             thunder_prob = max(thunder_prob, 35.0)
         thunder_prob = round(clamp(thunder_prob), 1)
 
-        fc.cloud_type_hint, fc.convection_alert = classify_cloud_and_convection(fc, thunder_prob=thunder_prob)
+        # Kiểm tra nguy cơ mưa phùn nhẹ (-DZ) / mù ướt sát mặt đất
+        is_drizzle, drizzle_note = detect_drizzle_condition(fc, lat=lat)
+        fc.drizzle_risk = is_drizzle
+
+        fc.cloud_type_hint, fc.convection_alert = classify_cloud_and_convection(
+            fc, thunder_prob=thunder_prob, lat=lat
+        )
         fc.thunder_probability = thunder_prob
 
         if rain_amount < 0.1:
@@ -1242,18 +1349,26 @@ def process_forecast_models(
         if rain_amount >= 0.5 and model_pop >= 50:
             prob = max(prob, 55.0)
 
+        if is_drizzle:
+            prob = max(prob, 35.0)
+
         fc.pop_calibrated = round(clamp(prob), 1)
 
-        fc.rain_level = (
-            "Rất cao"
-            if fc.pop_calibrated >= 80
-            else (
-                "Cao"
-                if fc.pop_calibrated >= 60
-                else ("Trung bình" if fc.pop_calibrated >= 40 else "Thấp")
+        if is_drizzle and rain_amount < 0.2 and fc.pop_calibrated < 60:
+            fc.rain_level = "Mưa phùn nhẹ / Mù ẩm"
+        else:
+            fc.rain_level = (
+                "Rất cao"
+                if fc.pop_calibrated >= 80
+                else (
+                    "Cao"
+                    if fc.pop_calibrated >= 60
+                    else ("Trung bình" if fc.pop_calibrated >= 40 else "Thấp")
+                )
             )
+        fc.confidence_note = (
+            f"Open-Meteo (v4.40.0) — {drizzle_note}" if is_drizzle else "Open-Meteo (v4.40.0)"
         )
-        fc.confidence_note = "Open-Meteo (v4.39.0)"
 
     return forecasts
 
@@ -1266,10 +1381,13 @@ def get_processed_airport_forecasts(
     api_wind_unit: str,
     current_cycle: str,
 ) -> tuple[List[HourlyForecast], str]:
-    airport_cfg = next(
-        (cfg for cfg in AIRPORT_DATABASE.values() if cfg.get("code") == airport_code),
-        {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 5.5},
+    airport_cfg = dict(
+        next(
+            (cfg for cfg in AIRPORT_DATABASE.values() if cfg.get("code") == airport_code),
+            {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 5.5},
+        )
     )
+    airport_cfg["lat"] = lat
     try:
         raw_data = fetch_open_meteo(
             lat=lat,
