@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -37,7 +39,7 @@ from ui.charts_tables import (
     render_rp5_horizontal_table,
 )
 from ui.presentation import show_model_presentation_modal
-from ui.styles import inject_app_styles, render_login_screen
+from ui.styles import inject_app_styles
 
 st.set_page_config(
     page_title="Thời tiết Sân bay Việt Nam",
@@ -48,13 +50,120 @@ st.set_page_config(
 
 inject_app_styles()
 
-if "logged_in" not in st.session_state:
-    st.session_state["logged_in"] = False
+# --- CẤU HÌNH ẢNH NỀN MÀN HÌNH CHÀO MỪNG ---
+# Có thể dùng URL trực tuyến hoặc đường dẫn file nội bộ (ví dụ: "assets/aviation_bg.jpg")
+WELCOME_BG_IMAGE = "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?auto=format&fit=crop&w=1920&q=80"
 
-if not st.session_state["logged_in"]:
-    render_login_screen()
+
+def _resolve_bg_css(image_source: str) -> str:
+    """Hỗ trợ cả link ảnh online lẫn file ảnh lưu cục bộ trong thư mục dự án."""
+    img_path = Path(image_source)
+    if img_path.is_file():
+        mime = "image/png" if img_path.suffix.lower() == ".png" else "image/jpeg"
+        b64 = base64.b64encode(img_path.read_bytes()).decode("utf-8")
+        return f"url('data:{mime};base64,{b64}')"
+    return f"url('{image_source}')"
+
+
+def render_welcome_screen() -> None:
+    """Hiển thị ảnh nền, lời chào giới thiệu và hộp chọn sân bay ban đầu."""
+    airport_list = list(AIRPORT_DATABASE.keys())
+    bg_css = _resolve_bg_css(WELCOME_BG_IMAGE)
+
+    st.markdown(
+        f"""
+        <style>
+        .stApp {{
+            background-image: linear-gradient(rgba(7, 18, 36, 0.72), rgba(7, 18, 36, 0.82)), {bg_css};
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+        }}
+        .welcome-card {{
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            border-radius: 18px;
+            padding: 2.2rem 2rem 1.6rem 2rem;
+            margin-top: 4vh;
+            color: #f8fafc;
+            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+        }}
+        .welcome-badge {{
+            display: inline-block;
+            background: rgba(56, 189, 248, 0.18);
+            color: #7dd3fc;
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            border-radius: 999px;
+            padding: 0.25rem 0.85rem;
+            font-size: 0.82rem;
+            font-weight: 600;
+            margin-bottom: 0.85rem;
+        }}
+        .welcome-title {{
+            font-size: 2rem;
+            font-weight: 700;
+            line-height: 1.25;
+            margin: 0 0 0.75rem 0;
+            color: #ffffff;
+        }}
+        .welcome-desc {{
+            font-size: 1.02rem;
+            line-height: 1.6;
+            color: #cbd5e1;
+            margin-bottom: 1.4rem;
+        }}
+        .welcome-prompt {{
+            font-size: 1.08rem;
+            font-weight: 600;
+            color: #38bdf8;
+            margin-bottom: 0.2rem;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    _, col_center, _ = st.columns([1, 2.2, 1])
+    with col_center:
+        st.markdown(
+            """
+            <div class="welcome-card">
+                <div class="welcome-badge">✈️ HỆ THỐNG KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM • v4.38.0</div>
+                <div class="welcome-title">Chào mừng đến với Nền tảng Dự báo Thời tiết Sân bay</div>
+                <div class="welcome-desc">
+                    Cung cấp bản tin dự báo chi tiết từng giờ về <b>mưa, dông đối lưu, tầm nhìn, trần mây và gió bề mặt</b>
+                    phục vụ khai thác bay tại các cảng hàng không trên toàn quốc.
+                </div>
+                <div class="welcome-prompt">🧭 Bạn muốn dự báo cho sân bay nào?</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        st.write("")
+        selected_intro_airport = st.selectbox(
+            "Chọn sân bay cần tra cứu",
+            options=airport_list,
+            index=0,
+            key="welcome_airport_picker",
+        )
+
+        if st.button("🚀 Xem dự báo ngay", type="primary", use_container_width=True):
+            st.session_state["selected_airport"] = selected_intro_airport
+            st.session_state["airport_confirmed"] = True
+            st.rerun()
+
+
+# Kiểm tra màn hình chào mừng & chọn sân bay ban đầu
+if "airport_confirmed" not in st.session_state:
+    st.session_state["airport_confirmed"] = False
+
+if not st.session_state["airport_confirmed"]:
+    render_welcome_screen()
     st.stop()
 
+# --- GIAO DIỆN DỰ BÁO CHÍNH SAU KHI ĐÃ CHỌN SÂN BAY ---
 now_vn = datetime.now(ZoneInfo(TIMEZONE))
 current_cycle = get_3h_cycle_key(now_vn)
 next_cycle_dt = datetime.strptime(current_cycle, "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo(TIMEZONE)) + timedelta(hours=3)
@@ -65,16 +174,20 @@ with col_title:
     st.caption(f"Phiên bản v4.38.0 (Modular) • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
 with col_action:
     st.write("")
-    if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", width="stretch"):
+    if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", use_container_width=True):
         show_model_presentation_modal()
 
 col_f1, col_f2, col_f3, col_f4 = st.columns([2.4, 1.4, 1.1, 1.2])
 
+airport_options = list(AIRPORT_DATABASE.keys())
+if st.session_state.get("selected_airport") not in airport_options:
+    st.session_state["selected_airport"] = airport_options[0]
+
 with col_f1:
     selected_airport = st.selectbox(
         "Chọn sân bay / khu vực",
-        options=list(AIRPORT_DATABASE.keys()),
-        index=0,
+        options=airport_options,
+        key="selected_airport",
     )
 
 with col_f2:
@@ -230,12 +343,12 @@ table_forecasts = filter_forecasts_by_day_24h(filtered_forecasts, selected_day_2
 active_horizon_label = f"24h ngày {selected_day_24h}" if selected_day_24h else horizon_label
 
 st.markdown(
-'<div class="legend-strip">'
-'<span class="legend-pill" style="background:#fef08a;">Tầm nhìn &lt; 5.0 km</span>'
-'<span class="legend-pill" style="background:#fed7aa;">Tầm nhìn &lt; 1.6 km</span>'
-'<span class="legend-pill" style="background:#fecaca;">Tầm nhìn &lt; 0.8 km / Chân mây &lt; 500 ft / Cb cao</span>'
-'<span class="legend-pill" style="background:#ffedd5;">Gió giật / Đối lưu mạnh</span>'
-'</div>',
+    '<div class="legend-strip">'
+    '<span class="legend-pill" style="background:#fef08a;">Tầm nhìn &lt; 5.0 km</span>'
+    '<span class="legend-pill" style="background:#fed7aa;">Tầm nhìn &lt; 1.6 km</span>'
+    '<span class="legend-pill" style="background:#fecaca;">Tầm nhìn &lt; 0.8 km / Chân mây &lt; 500 ft / Cb cao</span>'
+    '<span class="legend-pill" style="background:#ffedd5;">Gió giật / Đối lưu mạnh</span>'
+    '</div>',
     unsafe_allow_html=True,
 )
 
