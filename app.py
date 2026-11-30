@@ -133,7 +133,7 @@ def render_welcome_screen() -> None:
                 <div class="welcome-title">Chào mừng đến với Nền tảng Dự báo Thời tiết Sân bay</div>
                 <div class="welcome-desc">
                     Cung cấp bản tin dự báo chi tiết từng giờ về <b>mưa, dông đối lưu, tầm nhìn, trần mây và gió bề mặt</b>
-                    phục vụ khai thác bay tại các cảng hàng không trên toàn quốc.
+                    phục vụ khai thác bay tại các cảng hàng không trên toàn quốc và ngoài ra kèm theo tài liệu Khí tượng hàng không cho phi công.
                 </div>
                 <div class="welcome-prompt">🧭 Bạn muốn dự báo cho sân bay nào?</div>
             </div>
