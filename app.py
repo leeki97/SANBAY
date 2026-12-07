@@ -1,82 +1,322 @@
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Module xác thực đăng nhập tách riêng ở màn hình khởi đầu."""
+"""Entrypoint ứng dụng web dự báo mưa, dông & khí tượng sân bay Việt Nam."""
 
 from __future__ import annotations
 
-import hmac
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pandas as pd
 import streamlit as st
 
+from airports import (
+    AIRPORT_DATABASE,
+    CLOUD_UNIT_OPTIONS,
+    HORIZON_OPTIONS,
+    TABLE_GROUP_OPTIONS,
+    TIMEZONE,
+)
+from auth import render_logout_button, require_login
+from meteorology import (
+    convert_cloud_ft,
+    format_cloud_height,
+    format_temp_signed,
+    generate_synoptic_outlook,
+    get_3h_cycle_key,
+    get_processed_airport_forecasts,
+    parse_local_dt,
+    slugify_airport_filename,
+    wind_deg_to_dir,
+)
+from ui.charts_tables import (
+    enable_horizontal_drag_scroll,
+    filter_forecasts_by_day_24h,
+    get_available_days_24h,
+    get_selected_day_from_query,
+    render_aviation_charts,
+    render_rp5_horizontal_table,
+)
+from ui.presentation import show_model_presentation_modal
+from ui.styles import inject_app_styles
 
-def _has_secrets_auth() -> bool:
-    try:
-        auth_cfg = st.secrets.get("auth", {})
-        return bool(str(auth_cfg.get("username", "")).strip() and str(auth_cfg.get("password", "")))
-    except Exception:
-        return False
+PLACEHOLDER_AIRPORT = "-- Chọn sân bay để dự báo --"
 
+st.set_page_config(
+    page_title="Thời tiết Sân bay Việt Nam",
+    page_icon="✈️",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 
-def _verify_credentials(username: str, password: str) -> bool:
-    u = username.strip()
-    if _has_secrets_auth():
-        auth_cfg = st.secrets["auth"]
-        expected_user = str(auth_cfg.get("username", "")).strip()
-        expected_pass = str(auth_cfg.get("password", ""))
-        return hmac.compare_digest(u, expected_user) and hmac.compare_digest(password, expected_pass)
+inject_app_styles()
 
-    # Fallback khi chạy cục bộ chưa cấu hình st.secrets["auth"]
-    return hmac.compare_digest(u, "admin") and hmac.compare_digest(password, "123")
+# Bước 1: Tách hẳn phần đăng nhập lúc đầu
+require_login()
+render_logout_button()
 
+# Bước 2: Sau khi đăng nhập mới vào giao diện giới thiệu và chọn sân bay
+now_vn = datetime.now(ZoneInfo(TIMEZONE))
+current_cycle = get_3h_cycle_key(now_vn)
+next_cycle_dt = datetime.strptime(current_cycle, "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo(TIMEZONE)) + timedelta(hours=3)
 
-def is_user_logged_in() -> bool:
-    return bool(st.session_state.get("logged_in") or st.session_state.get("is_authenticated"))
+col_top_space, col_doc_btn = st.columns([4.2, 1.2])
+with col_doc_btn:
+    if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", use_container_width=True):
+        show_model_presentation_modal()
 
+st.markdown(
+    """
+    <div class="hero-card">
+        <div class="hero-badge">✈️ HỆ THỐNG KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM • v4.41.0</div>
+        <div class="hero-heading">Chào mừng đến với Nền tảng Dự báo Thời tiết Sân bay</div>
+        <p class="hero-subtext">
+            Cung cấp bản tin dự báo chi tiết từng giờ về mưa, dông đối lưu, tầm nhìn,
+            trần mây và gió bề mặt phục vụ khai thác bay tại các cảng hàng không
+            trên toàn quốc và ngoài ra kèm theo tài liệu Khí tượng hàng không cho phi công.
+        </p>
+        <div class="hero-prompt">🎯 Bạn muốn dự báo cho sân bay nào?</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-def set_user_logged_in(status: bool, username: str = "") -> None:
-    st.session_state["logged_in"] = status
-    st.session_state["is_authenticated"] = status
-    if status and username:
-        st.session_state["login_user"] = username
-    elif not status:
-        st.session_state.pop("login_user", None)
-
-
-def require_login(title: str = "✈️ Đăng nhập Hệ thống Khí tượng Sân bay") -> None:
-    """Hiển thị màn hình đăng nhập riêng biệt ngay từ đầu; chặn phần còn lại nếu chưa đăng nhập."""
-    if is_user_logged_in():
-        return
-
-    has_sec = _has_secrets_auth()
-    caption_txt = (
-        "Vui lòng đăng nhập để truy cập hệ thống dự báo khí tượng hàng không."
-        if has_sec
-        else "Chế độ cục bộ mặc định — Tài khoản: admin | Mật khẩu: 123"
+airport_options = [PLACEHOLDER_AIRPORT] + list(AIRPORT_DATABASE.keys())
+col_pick_sel, col_pick_btn = st.columns([3.2, 1.0])
+with col_pick_sel:
+    selected_airport = st.selectbox(
+        "Chọn sân bay / khu vực",
+        options=airport_options,
+        index=0,
+        label_visibility="collapsed",
+        key="selected_airport_choice",
     )
-    default_user = "admin" if not has_sec else ""
+with col_pick_btn:
+    go_clicked = st.button("Xem dự báo ngay", use_container_width=True, key="btn_view_forecast")
 
-    st.markdown("<br>", unsafe_allow_html=True)
-    _, col_center, _ = st.columns([1, 1.25, 1])
-    with col_center:
-        st.markdown(f"## {title}")
-        st.caption(caption_txt)
-        with st.form("standalone_login_form", clear_on_submit=False):
-            username = st.text_input("Tên đăng nhập", value=default_user)
-            password = st.text_input("Mật khẩu", type="password")
-            submitted = st.form_submit_button("Đăng nhập", use_container_width=True)
+if "active_airport" not in st.session_state:
+    st.session_state["active_airport"] = None
 
-        if submitted:
-            if _verify_credentials(username, password):
-                set_user_logged_in(True, username.strip())
-                st.rerun()
-            else:
-                st.error("Tên đăng nhập hoặc mật khẩu không chính xác.")
+if selected_airport != PLACEHOLDER_AIRPORT and selected_airport in AIRPORT_DATABASE:
+    st.session_state["active_airport"] = selected_airport
+elif go_clicked and selected_airport == PLACEHOLDER_AIRPORT:
+    st.warning("Vui lòng chọn một sân bay trong danh sách trước khi xem dự báo.")
 
+active_airport = st.session_state.get("active_airport")
+if not active_airport or active_airport not in AIRPORT_DATABASE:
     st.stop()
 
+st.markdown("---")
+st.title(f"✈️ Dự báo Khí tượng — {active_airport}")
+st.caption(f"Phiên bản v4.41.0 (Modular) • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
 
-def render_logout_button() -> None:
-    if is_user_logged_in():
-        user = st.session_state.get("login_user", "admin")
-        st.sidebar.markdown(f"Đang đăng nhập: **{user}**")
-        if st.sidebar.button("Đăng xuất", key="standalone_logout_btn", use_container_width=True):
-            set_user_logged_in(False)
-            st.rerun()
+col_f1, col_f2, col_f3 = st.columns([1.4, 1.1, 1.2])
+with col_f1:
+    horizon_label = st.selectbox(
+        "Khoảng thời gian hiển thị",
+        options=list(HORIZON_OPTIONS.keys()),
+        index=1,
+    )
+with col_f2:
+    wind_unit_label = st.selectbox(
+        "Đơn vị gió",
+        options=["km/h", "m/s"],
+        index=0,
+    )
+with col_f3:
+    cloud_unit_label = st.selectbox(
+        "Độ cao mây",
+        options=list(CLOUD_UNIT_OPTIONS.keys()),
+        index=0,
+    )
+
+cloud_unit = CLOUD_UNIT_OPTIONS[cloud_unit_label]
+airport_cfg = AIRPORT_DATABASE[active_airport]
+lat = float(airport_cfg["lat"])
+lon = float(airport_cfg["lon"])
+airport_code = str(airport_cfg.get("code", "VN"))
+api_wind_unit = "kmh" if wind_unit_label == "km/h" else "ms"
+
+try:
+    with st.spinner(f"Đang tải và xử lý dữ liệu khí tượng cho {active_airport}..."):
+        all_forecasts, fetched_at = get_processed_airport_forecasts(
+            lat=lat,
+            lon=lon,
+            airport_code=airport_code,
+            api_wind_unit=api_wind_unit,
+            current_cycle=current_cycle,
+        )
+except Exception as exc:
+    st.error(f"Không thể lấy dữ liệu từ Open-Meteo lúc này: {exc}")
+    st.stop()
+
+if not all_forecasts:
+    st.warning("Không có dữ liệu dự báo hợp lệ.")
+    st.stop()
+
+st.caption(
+    f"🕒 Dữ liệu đồng bộ lúc: **{fetched_at}** • Chu kỳ 3h: `{current_cycle[11:]}` "
+    f"(Tự động làm mới sau `{next_cycle_dt.strftime('%H:%M')}`) • *Chân/đỉnh mây là ước lượng mô hình NWP, không thay thế METAR/AWOS*"
+)
+
+horizon_hours = HORIZON_OPTIONS[horizon_label]
+future_forecasts = [
+    fc for fc in all_forecasts if parse_local_dt(fc.forecast_time) >= (now_vn - timedelta(hours=1))
+]
+if not future_forecasts:
+    future_forecasts = all_forecasts
+
+filtered_forecasts = future_forecasts[:horizon_hours]
+current_fc = filtered_forecasts[0]
+
+wind_fmt = f"{current_fc.wind_speed_10m:.1f}" if wind_unit_label == "m/s" else f"{current_fc.wind_speed_10m:.0f}"
+gust_fmt = f"{current_fc.wind_gusts_10m:.1f}" if wind_unit_label == "m/s" else f"{current_fc.wind_gusts_10m:.0f}"
+
+m1, m2, m3, m4, m5, m6 = st.columns(6)
+m1.metric(
+    "Nhiệt độ",
+    format_temp_signed(current_fc.temperature_2m),
+    f"Điểm sương {current_fc.dew_point_2m:.1f}°C",
+    delta_color="off",
+)
+m2.metric(
+    "Tầm nhìn",
+    f"{current_fc.visibility_m / 1000:.1f} km",
+    f"Gốc {current_fc.visibility_raw / 1000:.1f} km",
+    delta_color="off",
+)
+m3.metric(
+    "Chân mây",
+    format_cloud_height(current_fc.estimated_cloud_base_ft, cloud_unit),
+    f"Đỉnh {format_cloud_height(current_fc.estimated_cloud_top_ft, cloud_unit)}",
+    delta_color="off",
+)
+m4.metric(
+    "Gió 10m",
+    f"{wind_deg_to_dir(current_fc.wind_direction_10m)} {wind_fmt} {wind_unit_label}",
+    f"Giật {gust_fmt} {wind_unit_label}",
+    delta_color="off",
+)
+m5.metric(
+    "PoP Hiệu chỉnh",
+    f"{current_fc.pop_calibrated:.0f}%",
+    f"Mức: {current_fc.rain_level}",
+    delta_color="off",
+)
+m6.metric(
+    "Nguy cơ Dông",
+    f"{current_fc.thunder_probability:.0f}%",
+    f"CAPE {current_fc.cape:.0f} J/kg",
+    delta_color="off",
+)
+
+outlook_md = generate_synoptic_outlook(
+    filtered_forecasts,
+    lat=lat,
+    airport_name=active_airport,
+    horizon_label=horizon_label,
+)
+st.markdown(f'<div class="summary-box">{outlook_md.replace(chr(10), "<br>")}</div>', unsafe_allow_html=True)
+
+available_days_24h = get_available_days_24h(filtered_forecasts)
+query_day = get_selected_day_from_query()
+day_options = ["Tất cả ngày"] + [f"24h ngày {d_key}" for d_key, _ in available_days_24h]
+
+default_day_idx = 0
+if query_day:
+    target_opt = f"24h ngày {query_day}"
+    if target_opt in day_options:
+        default_day_idx = day_options.index(target_opt)
+
+col_tbl_hdr, col_day_flt, col_tbl_flt = st.columns([2.2, 1.3, 1.3])
+with col_tbl_hdr:
+    st.subheader("📋 Bảng số liệu chi tiết từng giờ")
+    st.caption(
+        "💡 Chọn ngày 24h bên cạnh • "
+        "Nhấn giữ chuột trái và kéo ngang trực tiếp trên bảng."
+    )
+with col_day_flt:
+    selected_day_choice = st.selectbox(
+        "Chế độ xem ngày (24h)",
+        options=day_options,
+        index=default_day_idx,
+        key="rp5_day_24h_select",
+    )
+with col_tbl_flt:
+    table_group = st.selectbox(
+        "Nhóm chỉ tiêu hiển thị",
+        options=TABLE_GROUP_OPTIONS,
+        index=0,
+    )
+
+if selected_day_choice == "Tất cả ngày":
+    selected_day_24h = None
+    if "rp5_day" in st.query_params:
+        st.query_params.pop("rp5_day", None)
+else:
+    selected_day_24h = selected_day_choice.replace("24h ngày ", "").strip()
+    if st.query_params.get("rp5_day") != selected_day_24h:
+        st.query_params["rp5_day"] = selected_day_24h
+
+table_forecasts = filter_forecasts_by_day_24h(filtered_forecasts, selected_day_24h)
+active_horizon_label = f"24h ngày {selected_day_24h}" if selected_day_24h else horizon_label
+
+st.markdown(
+    '<div class="legend-strip">'
+    '<span class="legend-pill" style="background:#fef08a;">Tầm nhìn &lt; 5.0 km</span>'
+    '<span class="legend-pill" style="background:#fed7aa;">Tầm nhìn &lt; 1.6 km</span>'
+    '<span class="legend-pill" style="background:#fecaca;">Tầm nhìn &lt; 0.8 km / Chân mây &lt; 500 ft / Cb cao</span>'
+    '<span class="legend-pill" style="background:#ffedd5;">Gió giật / Đối lưu mạnh</span>'
+    '</div>',
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    render_rp5_horizontal_table(
+        table_forecasts,
+        wind_unit_text=wind_unit_label,
+        cloud_unit=cloud_unit,
+        group_filter=table_group,
+        selected_day=selected_day_24h,
+    ),
+    unsafe_allow_html=True,
+)
+drag_nonce = f"{airport_code}-{horizon_hours}-{selected_day_24h or 'all'}-{wind_unit_label}-{cloud_unit}-{table_group}"
+enable_horizontal_drag_scroll("rp5-container", render_nonce=drag_nonce)
+
+st.subheader(f"📈 Biểu đồ Nhiệt độ, Tầm nhìn & Lượng mưa ({active_horizon_label})")
+render_aviation_charts(table_forecasts, airport_name=active_airport)
+
+df_export = pd.DataFrame([
+    {
+        "thoi_gian": fc.forecast_time,
+        "nhiet_do_c": fc.temperature_2m,
+        "diem_suong_c": fc.dew_point_2m,
+        "do_am_2m_pct": fc.relative_humidity_2m,
+        "do_am_850hpa_pct": fc.relative_humidity_850hPa,
+        "pop_hieu_chinh_pct": fc.pop_calibrated,
+        "nguy_co_dong_pct": fc.thunder_probability,
+        "luong_mua_mm": max(fc.precipitation, fc.rain, fc.showers),
+        f"chan_may_{cloud_unit}": convert_cloud_ft(fc.estimated_cloud_base_ft, cloud_unit),
+        f"dinh_may_{cloud_unit}": convert_cloud_ft(fc.estimated_cloud_top_ft, cloud_unit),
+        "dang_may_goi_y": fc.cloud_type_hint,
+        "canh_bao_doi_luu": fc.convection_alert,
+        "tam_nhin_hieu_chinh_km": round(fc.visibility_m / 1000.0, 2),
+        f"gio_{wind_unit_label}": fc.wind_speed_10m,
+        f"gio_giat_{wind_unit_label}": fc.wind_gusts_10m,
+    }
+    for fc in table_forecasts
+])
+
+csv_filename = slugify_airport_filename(
+    active_airport, airport_code, len(table_forecasts) if selected_day_24h else horizon_hours
+)
+
+st.write("")
+st.download_button(
+    label=f"⬇️ Tải dữ liệu CSV ({active_horizon_label})",
+    data=df_export.to_csv(index=False).encode("utf-8-sig"),
+    file_name=csv_filename,
+    mime="text/csv",
+    use_container_width=True,
+)
