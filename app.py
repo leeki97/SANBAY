@@ -39,8 +39,6 @@ from ui.charts_tables import (
 from ui.presentation import show_model_presentation_modal
 from ui.styles import inject_app_styles
 
-PLACEHOLDER_AIRPORT = "-- Chọn sân bay để dự báo --"
-
 st.set_page_config(
     page_title="Thời tiết Sân bay Việt Nam",
     page_icon="✈️",
@@ -54,54 +52,91 @@ now_vn = datetime.now(ZoneInfo(TIMEZONE))
 current_cycle = get_3h_cycle_key(now_vn)
 next_cycle_dt = datetime.strptime(current_cycle, "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo(TIMEZONE)) + timedelta(hours=3)
 
-_, col_doc_btn = st.columns([4.2, 1.2])
-with col_doc_btn:
-    if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", use_container_width=True):
-        show_model_presentation_modal()
+airport_list = list(AIRPORT_DATABASE.keys())
+if "selected_airport" not in st.session_state or st.session_state["selected_airport"] not in AIRPORT_DATABASE:
+    st.session_state["selected_airport"] = airport_list[0]
+if "page_section" not in st.session_state:
+    st.session_state["page_section"] = "intro"
 
-_, col_hero, _ = st.columns([0.5, 3.0, 0.5])
-with col_hero:
-    st.markdown(
-        """
-        <div class="hero-card">
-            <div class="hero-badge">✈️ HỆ THỐNG KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM • v4.41.0</div>
-            <div class="hero-heading">Chào mừng đến với Nền tảng Dự báo Thời tiết Sân bay</div>
-            <p class="hero-subtext">
-                Cung cấp bản tin dự báo chi tiết từng giờ về mưa, dông đối lưu, tầm nhìn,
-                trần mây và gió bề mặt phục vụ khai thác bay tại các cảng hàng không
-                trên toàn quốc và ngoài ra kèm theo tài liệu Khí tượng hàng không cho phi công.
-            </p>
-            <div class="hero-prompt">🎯 Bạn muốn dự báo cho sân bay nào?</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
 
-    airport_options = [PLACEHOLDER_AIRPORT] + list(AIRPORT_DATABASE.keys())
-    selected_airport = st.selectbox(
-        "Chọn sân bay / khu vực",
-        options=airport_options,
-        index=0,
-        label_visibility="collapsed",
-        key="selected_airport_choice",
-    )
-    go_clicked = st.button("Xem dự báo ngay", use_container_width=True, key="btn_view_forecast")
+def _render_top_bar(show_back_to_intro: bool = False) -> None:
+    if show_back_to_intro:
+        col_back, _, col_doc = st.columns([1.4, 3.0, 1.3])
+        with col_back:
+            if st.button("← Lời giới thiệu mở đầu", use_container_width=True, key="btn_back_intro"):
+                st.session_state["page_section"] = "intro"
+                st.rerun()
+    else:
+        _, col_doc = st.columns([4.4, 1.3])
 
-if "active_airport" not in st.session_state:
-    st.session_state["active_airport"] = None
+    with col_doc:
+        if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", use_container_width=True, key="btn_top_doc"):
+            show_model_presentation_modal()
 
-if selected_airport != PLACEHOLDER_AIRPORT and selected_airport in AIRPORT_DATABASE:
-    st.session_state["active_airport"] = selected_airport
-elif go_clicked and selected_airport == PLACEHOLDER_AIRPORT:
-    st.warning("Vui lòng chọn một sân bay trong danh sách trước khi xem dự báo.")
 
-active_airport = st.session_state.get("active_airport")
-if not active_airport or active_airport not in AIRPORT_DATABASE:
+# ==============================================================================
+# PHẦN 1: PHẦN MỞ ĐẦU (GIỚI THIỆU & CHỌN SÂN BAY)
+# ==============================================================================
+if st.session_state["page_section"] == "intro":
+    _render_top_bar(show_back_to_intro=False)
+
+    _, col_center, _ = st.columns([0.6, 2.8, 0.6])
+    with col_center:
+        st.markdown(
+            """
+            <div class="hero-card">
+                <div class="hero-badge">✈️ HỆ THỐNG KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM • v4.41.0</div>
+                <div class="hero-heading">Chào mừng đến với Nền tảng Dự báo Thời tiết Sân bay</div>
+                <p class="hero-subtext">
+                    Cung cấp bản tin dự báo chi tiết từng giờ về mưa, dông đối lưu, tầm nhìn,
+                    trần mây và gió bề mặt phục vụ khai thác bay tại các cảng hàng không
+                    trên toàn quốc và ngoài ra kèm theo tài liệu Khí tượng hàng không cho phi công.
+                </p>
+                <div class="hero-prompt">🎯 Bạn muốn dự báo cho sân bay nào?</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        default_idx = airport_list.index(st.session_state["selected_airport"])
+        picked_airport = st.selectbox(
+            "Chọn sân bay / khu vực",
+            options=airport_list,
+            index=default_idx,
+            label_visibility="collapsed",
+            key="intro_airport_select",
+        )
+
+        if st.button("Xem dự báo ngay", type="primary", use_container_width=True, key="btn_enter_forecast"):
+            st.session_state["selected_airport"] = picked_airport
+            st.session_state["page_section"] = "forecast"
+            st.rerun()
+
     st.stop()
 
-st.markdown("---")
-st.title(f"✈️ Dự báo Khí tượng — {active_airport}")
-st.caption(f"Phiên bản v4.41.0 (Modular) • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
+
+# ==============================================================================
+# PHẦN 2: PHẦN DỰ BÁO CHỌN SÂN BAY
+# ==============================================================================
+_render_top_bar(show_back_to_intro=True)
+
+col_hdr, col_switch = st.columns([2.6, 2.2])
+with col_hdr:
+    st.title("✈️ Dự báo Khí tượng Sân bay")
+    st.caption(f"Phiên bản v4.41.0 (Modular) • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
+with col_switch:
+    current_idx = airport_list.index(st.session_state["selected_airport"])
+    switched_airport = st.selectbox(
+        "Đổi sân bay dự báo",
+        options=airport_list,
+        index=current_idx,
+        key="forecast_airport_switcher",
+    )
+    if switched_airport != st.session_state["selected_airport"]:
+        st.session_state["selected_airport"] = switched_airport
+        st.rerun()
+
+selected_airport = st.session_state["selected_airport"]
 
 col_f1, col_f2, col_f3 = st.columns([1.4, 1.1, 1.2])
 with col_f1:
@@ -124,14 +159,14 @@ with col_f3:
     )
 
 cloud_unit = CLOUD_UNIT_OPTIONS[cloud_unit_label]
-airport_cfg = AIRPORT_DATABASE[active_airport]
+airport_cfg = AIRPORT_DATABASE[selected_airport]
 lat = float(airport_cfg["lat"])
 lon = float(airport_cfg["lon"])
 airport_code = str(airport_cfg.get("code", "VN"))
 api_wind_unit = "kmh" if wind_unit_label == "km/h" else "ms"
 
 try:
-    with st.spinner(f"Đang tải và xử lý dữ liệu khí tượng cho {active_airport}..."):
+    with st.spinner(f"Đang tải và xử lý dữ liệu khí tượng cho {selected_airport}..."):
         all_forecasts, fetched_at = get_processed_airport_forecasts(
             lat=lat,
             lon=lon,
@@ -148,7 +183,7 @@ if not all_forecasts:
     st.stop()
 
 st.caption(
-    f"🕒 Dữ liệu đồng bộ lúc: **{fetched_at}** • Chu kỳ 3h: `{current_cycle[11:]}` "
+    f"📍 Sân bay: **{selected_airport}** • Đồng bộ lúc: **{fetched_at}** • Chu kỳ 3h: `{current_cycle[11:]}` "
     f"(Tự động làm mới sau `{next_cycle_dt.strftime('%H:%M')}`) • *Chân/đỉnh mây là ước lượng mô hình NWP, không thay thế METAR/AWOS*"
 )
 
@@ -206,7 +241,7 @@ m6.metric(
 outlook_md = generate_synoptic_outlook(
     filtered_forecasts,
     lat=lat,
-    airport_name=active_airport,
+    airport_name=selected_airport,
     horizon_label=horizon_label,
 )
 outlook_html = outlook_md.replace("\r\n", "\n").replace("\n", "<br>")
@@ -279,7 +314,7 @@ drag_nonce = f"{airport_code}-{horizon_hours}-{selected_day_24h or 'all'}-{wind_
 enable_horizontal_drag_scroll("rp5-container", render_nonce=drag_nonce)
 
 st.subheader(f"📈 Biểu đồ Nhiệt độ, Tầm nhìn & Lượng mưa ({active_horizon_label})")
-render_aviation_charts(table_forecasts, airport_name=active_airport)
+render_aviation_charts(table_forecasts, airport_name=selected_airport)
 
 df_export = pd.DataFrame([
     {
@@ -303,7 +338,7 @@ df_export = pd.DataFrame([
 ])
 
 csv_filename = slugify_airport_filename(
-    active_airport, airport_code, len(table_forecasts) if selected_day_24h else horizon_hours
+    selected_airport, airport_code, len(table_forecasts) if selected_day_24h else horizon_hours
 )
 
 st.write("")
