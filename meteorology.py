@@ -249,6 +249,7 @@ def classify_cloud_and_convection(
     base_m = fc.estimated_cloud_base_ft * 0.3048
     top_m = fc.estimated_cloud_top_ft * 0.3048
     rain_amt = max(fc.precipitation, fc.rain, fc.showers)
+    has_rain = rain_amt > 0.0
     spread = dewpoint_spread(fc.temperature_2m, fc.dew_point_2m)
     lift = max(0.0, -fc.vertical_velocity_700hPa)
     t_prob = fc.thunder_probability if thunder_prob is None else thunder_prob
@@ -356,31 +357,39 @@ def classify_cloud_and_convection(
     elif is_cu_con:
         cloud_hint = f"Nghi mây Cu con + mây trung ({mid_label})" if has_mid_cloud else "Nghi mây Cu con (phát triển đối lưu, thường kèm dông)"
     elif (
-        (rain_amt > 0.0 and base_m <= 140.0 and fc.cloud_cover_low >= 60.0 and fc.cloud_cover >= 75.0 and fc.relative_humidity_2m >= 88.0 and spread <= 2.0)
-        or (base_m <= 140.0 and fc.cloud_cover_low >= 70.0 and fc.relative_humidity_2m >= 90.0 and spread <= 1.6 and fc.visibility_m <= 4000.0)
+        (has_rain and base_m <= 140.0 and fc.cloud_cover_low >= 60.0 and fc.cloud_cover >= 75.0 and fc.relative_humidity_2m >= 88.0 and spread <= 2.0)
+        or (has_rain and base_m <= 140.0 and fc.cloud_cover_low >= 70.0 and fc.relative_humidity_2m >= 90.0 and spread <= 1.6 and fc.visibility_m <= 4000.0)
     ):
-        if rain_amt > 0.0 or is_drizzle:
+        if is_drizzle:
             cloud_hint = "Nghi mây St mưa/phùn (chân mây thấp ~50–140m)"
         else:
-            cloud_hint = "Nghi mây St (trần mây thấp / mù ẩm)"
-    elif (rain_amt > 0.0 and base_m <= 250.0 and fc.cloud_cover_low >= 35.0) or (base_m < 320.0 and fc.cloud_cover_low >= 50.0):
+            cloud_hint = "Nghi mây St mưa (chân mây thấp ~50–140m)"
+    elif not has_rain and base_m <= 140.0 and fc.cloud_cover_low >= 60.0:
+        # Không có mưa: không cho là mây St
+        cloud_hint = "Nghi mây Sc thấp / mù ẩm (chân mây thấp ~50–140m, không mưa)"
+    elif (has_rain and base_m <= 250.0 and fc.cloud_cover_low >= 35.0) or (has_rain and base_m < 320.0 and fc.cloud_cover_low >= 50.0):
         if is_drizzle:
             cloud_hint = "Nghi mây St / Cufra thấp (có thể kèm mưa phùn nhẹ)"
         else:
             cloud_hint = "Nghi mây Cufra / St thấp (ảnh hưởng hạ cánh)"
+    elif not has_rain and base_m < 320.0 and fc.cloud_cover_low >= 35.0:
+        # Không có mưa: không cho là mây St
+        cloud_hint = "Nghi mây Cufra / Sc thấp (ảnh hưởng hạ cánh, không mưa)"
     elif 300.0 <= base_m <= 850.0 and fc.cloud_cover_low >= 45.0:
         if fc.cape >= (420.0 if is_cold_season else 260.0) and lift >= 0.08:
             cloud_hint = "Nghi mây Cu con (chân thấp, có thể kèm dông)"
-        elif is_drizzle or (fc.relative_humidity_2m >= 86.0 and spread <= 2.2):
+        elif has_rain and (is_drizzle or (fc.relative_humidity_2m >= 86.0 and spread <= 2.2)):
             cloud_hint = "Nghi mây St / Sc thấp (ẩm cao, có thể mưa phùn)"
-        elif is_cold_season or fc.cloud_cover_low >= 70.0:
+        elif has_rain and (is_cold_season or fc.cloud_cover_low >= 70.0):
             cloud_hint = "Nghi mây Sc / St (tầng thấp, che phủ dày)"
+        elif is_cold_season or fc.cloud_cover_low >= 70.0:
+            cloud_hint = "Nghi mây Sc (tầng thấp, che phủ dày, không mưa)"
         else:
             cloud_hint = "Nghi mây Cu / Cufra (chân thấp)"
     elif base_m < 2500.0 and fc.cloud_cover_low >= 40.0 and rain_amt >= 0.5 and (fc.cloud_cover_mid >= 50.0 or top_m >= 5000.0):
         cloud_hint = "Nghi mây Ns (mây dày, mưa kéo dài)"
     elif 300.0 <= base_m < 2500.0 and fc.cloud_cover_low >= 40.0 and top_m < 6200.0 and rain_amt < 0.2:
-        if is_drizzle:
+        if has_rain and is_drizzle:
             cloud_hint = "Nghi mây St / Sc thấp (ẩm cao, có thể mưa phùn rải rác)"
         else:
             cloud_hint = "Nghi mây Sc (tầng thấp, ít/không mưa)"
