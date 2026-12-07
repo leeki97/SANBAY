@@ -15,42 +15,47 @@ html, body, [class*="css"] {
 
 .main { background-color: #f8fafc; }
 
-.intro-hero {
-    background: linear-gradient(120deg, #eff6ff 0%, #ffffff 70%);
-    border: 1px solid #bfdbfe;
-    border-left: 5px solid #1e3a8a;
-    padding: 16px 20px;
-    border-radius: 8px;
+.hero-card {
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.92) 0%, rgba(30, 58, 138, 0.88) 100%);
+    color: #f8fafc;
+    border-radius: 14px;
+    padding: 24px 28px;
     margin-bottom: 14px;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
 }
 
-.intro-title {
-    font-size: 16px;
+.hero-badge {
+    display: inline-block;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #e2e8f0;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+}
+
+.hero-heading {
+    font-size: 28px;
     font-weight: 700;
-    color: #1e3a8a;
-    margin-bottom: 6px;
+    line-height: 1.25;
+    margin-bottom: 10px;
+    color: #ffffff;
 }
 
-.intro-desc {
-    margin: 0 0 8px 0;
-    font-size: 14px;
+.hero-subtext {
+    font-size: 14.5px;
     line-height: 1.6;
-    color: #1e293b;
+    color: #e2e8f0;
+    margin: 0 0 14px 0;
+    max-width: 820px;
 }
 
-.intro-note {
-    font-size: 12.5px;
-    color: #475569;
-}
-
-.airport-picker-card {
-    background-color: #ffffff;
-    border: 1px solid #cbd5e1;
-    border-radius: 8px;
-    padding: 12px 18px 8px 18px;
-    margin-bottom: 16px;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+.hero-prompt {
+    font-size: 15px;
+    font-weight: 600;
+    color: #fde68a;
 }
 
 .summary-box {
