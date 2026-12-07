@@ -16,46 +16,45 @@ html, body, [class*="css"] {
 .main { background-color: #f8fafc; }
 
 .hero-card {
-    background: linear-gradient(135deg, rgba(15, 23, 42, 0.92) 0%, rgba(30, 58, 138, 0.88) 100%);
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.94) 0%, rgba(30, 58, 138, 0.90) 100%);
     color: #f8fafc;
     border-radius: 14px;
-    padding: 24px 28px;
-    margin-bottom: 14px;
-    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+    padding: 26px 30px;
+    margin-bottom: 12px;
+    box-shadow: 0 10px 25px rgba(15, 23, 42, 0.16);
 }
 
 .hero-badge {
     display: inline-block;
     background: rgba(255, 255, 255, 0.14);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    color: #e2e8f0;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: #7dd3fc;
     font-size: 12px;
     font-weight: 600;
     padding: 4px 12px;
     border-radius: 999px;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
 }
 
 .hero-heading {
     font-size: 28px;
     font-weight: 700;
     line-height: 1.25;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
     color: #ffffff;
 }
 
 .hero-subtext {
     font-size: 14.5px;
-    line-height: 1.6;
+    line-height: 1.65;
     color: #e2e8f0;
-    margin: 0 0 14px 0;
-    max-width: 820px;
+    margin: 0 0 16px 0;
 }
 
 .hero-prompt {
     font-size: 15px;
     font-weight: 600;
-    color: #fde68a;
+    color: #7dd3fc;
 }
 
 .summary-box {
