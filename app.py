@@ -39,6 +39,8 @@ from ui.charts_tables import (
 from ui.presentation import show_model_presentation_modal
 from ui.styles import inject_app_styles
 
+PLACEHOLDER_AIRPORT = "-- Chọn sân bay để dự báo --"
+
 st.set_page_config(
     page_title="Thời tiết Sân bay Việt Nam",
     page_icon="✈️",
@@ -52,17 +54,6 @@ now_vn = datetime.now(ZoneInfo(TIMEZONE))
 current_cycle = get_3h_cycle_key(now_vn)
 next_cycle_dt = datetime.strptime(current_cycle, "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo(TIMEZONE)) + timedelta(hours=3)
 
-st.markdown(
-    """
-    <div class="welcome-banner">
-        <strong>👋 Chào mừng đến với Hệ thống Hỗ trợ Dự báo Khí tượng Hàng không Việt Nam</strong><br>
-        Cung cấp bản tin phân tích hình thế synoptic, diễn biến thời tiết từng giờ (48h – 10 ngày),
-        ước lượng chân/đỉnh mây, đối lưu dông, sương mù và tầm nhìn hiệu chỉnh theo đặc trưng địa hình – mùa vụ cho các sân bay trên toàn quốc.
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
 col_title, col_action = st.columns([3.5, 1])
 with col_title:
     st.title("✈️ Dự báo Mưa, Dông & Khí tượng Sân bay Việt Nam")
@@ -72,30 +63,57 @@ with col_action:
     if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", use_container_width=True):
         show_model_presentation_modal()
 
-col_f1, col_f2, col_f3, col_f4 = st.columns([2.4, 1.4, 1.1, 1.2])
+st.markdown(
+    """
+    <div class="intro-hero">
+        <div class="intro-title">Giới thiệu hệ thống dự báo khí tượng hàng không</div>
+        <p class="intro-desc">
+            Website hỗ trợ phân tích hoàn lưu – hình thế synoptic, diễn biến thời tiết từng giờ (48h – 10 ngày)
+            và các yếu tố khai thác bay như <b>tầm nhìn hiệu chỉnh</b>, <b>chân/đỉnh mây ước lượng</b>,
+            <b>dạng mây &amp; đối lưu/dông</b>, <b>gió bề mặt &amp; gió giật</b>, <b>xác suất mưa (PoP)</b>
+            được hiệu chỉnh theo đặc trưng địa hình và mùa vụ tại các sân bay Việt Nam.
+        </p>
+        <div class="intro-note">
+            Lưu ý: Số liệu chân/đỉnh mây và tham số dự báo là sản phẩm mô hình số trị sau hiệu chỉnh tham khảo,
+            không thay thế quan trắc trực tiếp (METAR/SPECI/AWOS), radar hay bản tin khai thác chính thức.
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown('<div class="airport-picker-card">', unsafe_allow_html=True)
+st.markdown("### 🛬 Bạn chọn sân bay nào để dự báo?")
+airport_options = [PLACEHOLDER_AIRPORT] + list(AIRPORT_DATABASE.keys())
+selected_airport = st.selectbox(
+    "Chọn sân bay / khu vực (có thể đổi sân bay khác bất kỳ lúc nào)",
+    options=airport_options,
+    index=0,
+    key="selected_airport_choice",
+)
+st.markdown("</div>", unsafe_allow_html=True)
+
+if selected_airport == PLACEHOLDER_AIRPORT or selected_airport not in AIRPORT_DATABASE:
+    st.info("👆 Vui lòng chọn một sân bay trong danh sách ở trên để xem phân tích hình thế, bảng số liệu từng giờ và biểu đồ dự báo.")
+    st.stop()
+
+col_f1, col_f2, col_f3 = st.columns([1.4, 1.1, 1.2])
 
 with col_f1:
-    selected_airport = st.selectbox(
-        "Chọn sân bay / khu vực",
-        options=list(AIRPORT_DATABASE.keys()),
-        index=0,
-    )
-
-with col_f2:
     horizon_label = st.selectbox(
         "Khoảng thời gian hiển thị",
         options=list(HORIZON_OPTIONS.keys()),
         index=1,
     )
 
-with col_f3:
+with col_f2:
     wind_unit_label = st.selectbox(
         "Đơn vị gió",
         options=["km/h", "m/s"],
         index=0,
     )
 
-with col_f4:
+with col_f3:
     cloud_unit_label = st.selectbox(
         "Độ cao mây",
         options=list(CLOUD_UNIT_OPTIONS.keys()),
@@ -127,7 +145,7 @@ if not all_forecasts:
     st.stop()
 
 st.caption(
-    f"🕒 Dữ liệu đồng bộ lúc: **{fetched_at}** • Chu kỳ 3h: `{current_cycle[11:]}` "
+    f"📍 Đang hiển thị: **{selected_airport}** • Đồng bộ lúc: **{fetched_at}** • Chu kỳ 3h: `{current_cycle[11:]}` "
     f"(Tự động làm mới sau `{next_cycle_dt.strftime('%H:%M')}`) • *Chân/đỉnh mây là ước lượng mô hình NWP, không thay thế METAR/AWOS*"
 )
 
