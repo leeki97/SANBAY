@@ -17,7 +17,6 @@ from airports import (
     TABLE_GROUP_OPTIONS,
     TIMEZONE,
 )
-from auth import render_logout_button, require_login
 from meteorology import (
     convert_cloud_ft,
     format_cloud_height,
@@ -48,12 +47,21 @@ st.set_page_config(
 )
 
 inject_app_styles()
-require_login()
-render_logout_button()
 
 now_vn = datetime.now(ZoneInfo(TIMEZONE))
 current_cycle = get_3h_cycle_key(now_vn)
 next_cycle_dt = datetime.strptime(current_cycle, "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo(TIMEZONE)) + timedelta(hours=3)
+
+st.markdown(
+    """
+    <div class="welcome-banner">
+        <strong>👋 Chào mừng đến với Hệ thống Hỗ trợ Dự báo Khí tượng Hàng không Việt Nam</strong><br>
+        Cung cấp bản tin phân tích hình thế synoptic, diễn biến thời tiết từng giờ (48h – 10 ngày),
+        ước lượng chân/đỉnh mây, đối lưu dông, sương mù và tầm nhìn hiệu chỉnh theo đặc trưng địa hình – mùa vụ cho các sân bay trên toàn quốc.
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 col_title, col_action = st.columns([3.5, 1])
 with col_title:
@@ -226,12 +234,12 @@ table_forecasts = filter_forecasts_by_day_24h(filtered_forecasts, selected_day_2
 active_horizon_label = f"24h ngày {selected_day_24h}" if selected_day_24h else horizon_label
 
 st.markdown(
-'<div class="legend-strip">'
-'<span class="legend-pill" style="background:#fef08a;">Tầm nhìn &lt; 5.0 km</span>'
-'<span class="legend-pill" style="background:#fed7aa;">Tầm nhìn &lt; 1.6 km</span>'
-'<span class="legend-pill" style="background:#fecaca;">Tầm nhìn &lt; 0.8 km / Chân mây &lt; 500 ft / Cb cao</span>'
-'<span class="legend-pill" style="background:#ffedd5;">Gió giật / Đối lưu mạnh</span>'
-'</div>',
+    '<div class="legend-strip">'
+    '<span class="legend-pill" style="background:#fef08a;">Tầm nhìn &lt; 5.0 km</span>'
+    '<span class="legend-pill" style="background:#fed7aa;">Tầm nhìn &lt; 1.6 km</span>'
+    '<span class="legend-pill" style="background:#fecaca;">Tầm nhìn &lt; 0.8 km / Chân mây &lt; 500 ft / Cb cao</span>'
+    '<span class="legend-pill" style="background:#ffedd5;">Gió giật / Đối lưu mạnh</span>'
+    '</div>',
     unsafe_allow_html=True,
 )
 
