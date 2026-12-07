@@ -142,17 +142,11 @@ def render_rp5_horizontal_table(
         day_sep = " day-start-col" if idx_day > 0 else ""
         day_key = parse_local_dt(items[0].forecast_time).strftime("%d/%m") if items else ""
         is_sel = " day-selected" if (active_day and day_key == active_day) else ""
-        tip_txt = (
-            f"Đang xem 24h ngày {day_key} — kích lại để xem tất cả"
-            if is_sel
-            else f"Kích để xem dự báo 24h ngày {day_key}"
-        )
         sel_style = "background:#1d4ed8;color:#ffffff;" if is_sel else ""
         header_days.append(
             f'<th colspan="{len(items)}" data-day-key="{html.escape(day_key)}" '
-            f'title="{html.escape(tip_txt)}" '
             f'class="day-header sticky-top-day{day_sep}{is_sel}" '
-            f'style="cursor:pointer;{sel_style}">'
+            f'style="{sel_style}">'
             f'{html.escape(day_label)}</th>'
         )
 
@@ -269,11 +263,11 @@ def render_rp5_horizontal_table(
         ".rp5-container { max-height: 820px !important; overflow: auto !important; width: 100% !important; }"
         ".rp5-table { font-size: 13px !important; width: max-content !important; min-width: 100% !important; }"
         ".rp5-table th, .rp5-table td { padding: 7px 5px !important; white-space: nowrap !important; }"
-        ".rp5-table td.hour-cell, .rp5-table tbody td:not(.sticky-col):not(.cloud-hint-cell) { min-width: 40px !important; }"
-        ".rp5-table td.cloud-hint-cell { white-space: normal !important; min-width: 72px !important; max-width: 80px !important; line-height: 1.2 !important; font-size: 11.5px !important; }"
+        ".rp5-table td.hour-cell, .rp5-table tbody td:not(.sticky-col):not(.cloud-hint-cell) { min-width: 44px !important; }"
+        ".rp5-table td.cloud-hint-cell { white-space: normal !important; min-width: 72px !important; max-width: 96px !important; line-height: 1.2 !important; font-size: 11.5px !important; }"
         ".rp5-table .sticky-col { min-width: 130px !important; max-width: 165px !important; }"
-       ".rp5-table th.day-header { background: #1d4ed8 !important; color: #ffffff !important; }"
-        ".rp5-table th.day-header.day-selected { background: #1e40af !important; color: #ffffff !important; }"
+        ".rp5-table th.day-header { color: #ffffff !important; }"
+        ".rp5-table th.day-header.day-selected { background: #1d4ed8 !important; color: #ffffff !important; }"
         "</style>"
     )
 
@@ -297,25 +291,6 @@ def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render
         "const parentDoc = window.parent.document;"
         "const parentWin = window.parent;"
         f"const nonce = '{nonce_safe}';"
-        "function triggerDayChange(clickedDay) {"
-        "const url = new URL(parentWin.location.href);"
-        "const cur = url.searchParams.get('rp5_day');"
-        "const nextDay = (cur === clickedDay) ? null : clickedDay;"
-        "if (nextDay) { url.searchParams.set('rp5_day', nextDay); } else { url.searchParams.delete('rp5_day'); }"
-        "try { parentWin.history.replaceState({}, '', url.toString()); } catch (e) {}"
-        "const selectboxes = Array.from(parentDoc.querySelectorAll('[data-testid=\"stSelectbox\"]'));"
-        "const dayBox = selectboxes.find((b) => (b.innerText || '').includes('Chế độ xem ngày (24h)'));"
-        "if (dayBox) {"
-        "const inputEl = dayBox.querySelector('input');"
-        "if (inputEl) {"
-        "const targetLabel = nextDay ? ('24h ngày ' + nextDay) : 'Tất cả ngày';"
-        "const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;"
-        "nativeSetter.call(inputEl, targetLabel);"
-        "inputEl.dispatchEvent(new Event('input', { bubbles: true }));"
-        "inputEl.dispatchEvent(new Event('change', { bubbles: true }));"
-        "}"
-        "}"
-        "}"
         "function bindAllContainers() {"
         f"const els = parentDoc.querySelectorAll('.{container_class}');"
         "els.forEach((el) => {"
@@ -343,17 +318,8 @@ def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render
         "el.style.cursor = 'grab'; el.style.removeProperty('user-select');"
         "setTimeout(() => { moved = false; }, 0);"
         "};"
-        "const onClick = (e) => {"
-        "if (moved) { e.preventDefault(); e.stopPropagation(); return; }"
-        "const th = e.target.closest('th.day-header[data-day-key]');"
-        "if (!th) return;"
-        "const clickedDay = th.dataset.dayKey;"
-        "if (!clickedDay) return;"
-        "triggerDayChange(clickedDay);"
-        "};"
         "el.addEventListener('mousedown', onMouseDown);"
         "el.addEventListener('mousemove', onMouseMove);"
-        "el.addEventListener('click', onClick, true);"
         "parentWin.addEventListener('mouseup', onMouseUp, { once: false });"
         "});"
         "}"
@@ -424,7 +390,7 @@ def render_aviation_charts(forecasts: List[HourlyForecast], airport_name: str) -
         margin=dict(l=12, r=12, t=14, b=65),
         legend=bottom_legend,
     )
-    st.plotly_chart(fig_temp, width="stretch", config=chart_config)
+    st.plotly_chart(fig_temp, use_container_width=True, config=chart_config)
 
     st.markdown(f"**2. Tầm nhìn hiệu chỉnh (km)** — {airport_name}")
     max_vis_y = max(14.0, max(vis_km) + 2.0)
@@ -462,7 +428,7 @@ def render_aviation_charts(forecasts: List[HourlyForecast], airport_name: str) -
         margin=dict(l=12, r=12, t=14, b=65),
         legend=bottom_legend,
     )
-    st.plotly_chart(fig_vis, width="stretch", config=chart_config)
+    st.plotly_chart(fig_vis, use_container_width=True, config=chart_config)
 
     st.markdown(f"**3. Lượng mưa (mm)** — {airport_name}")
     fig_rain = go.Figure()
@@ -484,4 +450,4 @@ def render_aviation_charts(forecasts: List[HourlyForecast], airport_name: str) -
         margin=dict(l=12, r=12, t=14, b=65),
         legend=bottom_legend,
     )
-    st.plotly_chart(fig_rain, width="stretch", config=chart_config)
+    st.plotly_chart(fig_rain, use_container_width=True, config=chart_config)
