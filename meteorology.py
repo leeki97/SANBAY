@@ -280,12 +280,23 @@ def classify_cloud_and_convection(
     lift = max(0.0, -fc.vertical_velocity_700hPa)
     t_prob = fc.thunder_probability if thunder_prob is None else thunder_prob
     is_drizzle, _ = detect_drizzle_condition(fc, lat)
+    vis_km = fc.visibility_m / 1000.0
+    is_fog_or_mist = is_mist_or_fog_condition(fc, lat)
 
     try:
         month = parse_local_dt(fc.forecast_time).month
     except Exception:
         month = 6
     is_cold_season = month in (11, 12, 1, 2)
+
+    has_cufra_signal = (
+        fc.cloud_cover_low >= 25.0
+        and (
+            base_m <= 450.0
+            or fc.wind_speed_10m >= 4.0
+            or (0.04 <= lift <= 0.14 and fc.cape < 350.0)
+        )
+    )
 
     low_stratus_regime = (
         fc.cloud_cover_low >= 45.0
@@ -376,6 +387,16 @@ def classify_cloud_and_convection(
                 cloud_hint = f"Tổ hợp mây Cu con + tầng trung ({mid_label}) (nguy cơ dông)"
             else:
                 cloud_hint = "Tổ hợp mây Cu con phát triển (nguy cơ dông)"
+    elif not has_rain and vis_km < 1.0 and is_fog_or_mist:
+        if has_cufra_signal:
+            cloud_hint = "Sương mù (FG) kèm mây Cufra thấp (không mưa)"
+        else:
+            cloud_hint = "Sương mù (FG) / mù dày sát mặt đất (không mưa)"
+    elif not has_rain and vis_km < 6.0 and (is_fog_or_mist or base_m <= 250.0):
+        if has_cufra_signal:
+            cloud_hint = "Mù ẩm (BR) kèm mây Cufra / Sc thấp (không mưa)"
+        else:
+            cloud_hint = "Mù ẩm (BR) / mây Sc thấp (không mưa)"
     elif fc.cloud_cover < 15.0 and fc.cloud_cover_low < 15.0 and fc.cloud_cover_mid < 15.0 and fc.cloud_cover_high < 20.0:
         cloud_hint = "Ít mây / quang mây"
     elif is_cb:
@@ -391,7 +412,11 @@ def classify_cloud_and_convection(
         else:
             cloud_hint = "Nghi mây St mưa (chân mây thấp ~50–140m)"
     elif not has_rain and base_m <= 140.0 and fc.cloud_cover_low >= 60.0:
-        cloud_hint = "Nghi mây Sc thấp / mù ẩm (chân mây thấp ~50–140m, không mưa)"
+        cloud_hint = (
+            "Nghi mây Cufra / Sc thấp (chân mây thấp ~50–140m, không mưa)"
+            if has_cufra_signal
+            else "Nghi mây Sc thấp / mù ẩm (chân mây thấp ~50–140m, không mưa)"
+        )
     elif has_rain and ((base_m <= 250.0 and fc.cloud_cover_low >= 35.0) or (base_m < 320.0 and fc.cloud_cover_low >= 50.0)):
         if is_drizzle:
             cloud_hint = "Nghi mây St / Cufra thấp (có thể kèm mưa phùn nhẹ)"
@@ -407,7 +432,11 @@ def classify_cloud_and_convection(
         elif has_rain and (is_cold_season or fc.cloud_cover_low >= 70.0):
             cloud_hint = "Nghi mây Sc / St (tầng thấp, che phủ dày)"
         elif is_cold_season or fc.cloud_cover_low >= 70.0:
-            cloud_hint = "Nghi mây Sc (tầng thấp, che phủ dày, không mưa)"
+            cloud_hint = (
+                "Nghi mây Cufra / Sc thấp (không mưa)"
+                if has_cufra_signal
+                else "Nghi mây Sc (tầng thấp, che phủ dày, không mưa)"
+            )
         else:
             cloud_hint = "Nghi mây Cu / Cufra (chân thấp)"
     elif base_m < 2500.0 and fc.cloud_cover_low >= 40.0 and rain_amt >= 0.5 and (fc.cloud_cover_mid >= 50.0 or top_m >= 5000.0):
@@ -1643,7 +1672,6 @@ def _select_coherent_trough_band(
     score_threshold: float,
     lat_step: float,
 ) -> tuple[List[Dict[str, Any]], float | None, str]:
-    """Lọc vùng rãnh áp thấp liền mạch quanh đỉnh điểm để tránh nhiễu rải rác làm dãn dải sai."""
     if not valid_profiles:
         return [], None, "Không có dữ liệu"
 
@@ -1657,9 +1685,8 @@ def _select_coherent_trough_band(
     max_gap_lat = max(2.6, abs(float(lat_step)) * 1.35)
 
     cluster: List[Dict[str, Any]] = [peak_item]
-
-    # Mở rộng lên phía bắc (chỉ số giảm dần nếu lat_start > lat_end, hoặc tăng dần nếu lat_start < lat_end)
     step_dir = -1 if len(valid_profiles) > 1 and valid_profiles[0]["lat"] > valid_profiles[-1]["lat"] else 1
+
     north_idx = peak_idx + step_dir
     while 0 <= north_idx < len(valid_profiles):
         cand = valid_profiles[north_idx]
