@@ -398,6 +398,7 @@ def classify_cloud_and_convection(
 
     return cloud_hint, conv_alert
 
+
 def _climate_zone_by_lat(lat: float) -> str:
     if lat >= 17.5:
         return "north_central"
@@ -1121,7 +1122,7 @@ def fetch_open_meteo(lat: float, lon: float, wind_unit: str = "kmh", cycle_key: 
         "wind_speed_unit": wind_unit,
         "precipitation_unit": "mm",
     }
-    req_timeout = min(float(REQUEST_TIMEOUT), 12.0) if REQUEST_TIMEOUT else 12.0
+    req_timeout = min(float(REQUEST_TIMEOUT), 15.0) if REQUEST_TIMEOUT else 15.0
     max_retries = 2
     last_exc: Exception | None = None
 
@@ -1179,10 +1180,18 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
         cape_val = max(0.0, _extract_series_with_fallback(cape_series, i, default=0.0))
         w_code = safe_int(wcode_series[i] if i < len(wcode_series) else 0)
 
+        # Công thức Espy chuẩn cho chênh lệch nhiệt độ - điểm sương: (T - Td) / 2.5 * 1000 (ft)
         spread = max(0.1, temp_val - dew_val)
         espy_ft = (spread / 2.5) * 1000.0
         low_cloud_factor = 1.0 - 0.28 * smooth_weight(cloud_low, 40.0, 95.0)
         lift_factor = 1.0 - 0.15 * smooth_weight(-w700_val, 0.05, 0.40)
+
+        raw_rain_est = max(
+            0.0,
+            _extract_series_with_fallback(hourly.get("precipitation", [0.0] * n_len), i, default=0.0),
+            _extract_series_with_fallback(hourly.get("rain", [0.0] * n_len), i, default=0.0),
+            _extract_series_with_fallback(hourly.get("showers", [0.0] * n_len), i, default=0.0),
+        )
 
         if cloud_low < 25.0 and cloud_mid >= 45.0 and cloud_high < 40.0:
             mid_base_ft = 8200.0 + 4200.0 * smooth_weight(rh700_val, 50.0, 90.0)
@@ -1199,12 +1208,6 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
             cloud_base_ft = round(clamp(sparse_base_ft, 2500.0, 12000.0), 0)
             cloud_top_ft = round(clamp(cloud_base_ft + 1800.0 + cloud_total * 20.0, 4500.0, 16000.0), 0)
         else:
-            raw_rain_est = max(
-                0.0,
-                _extract_series_with_fallback(hourly.get("precipitation", [0.0] * n_len), i, default=0.0),
-                _extract_series_with_fallback(hourly.get("rain", [0.0] * n_len), i, default=0.0),
-                _extract_series_with_fallback(hourly.get("showers", [0.0] * n_len), i, default=0.0),
-            )
             has_rain_now = raw_rain_est > 0.0
             has_st_rain = has_rain_now and (cloud_low >= 35.0 or (cloud_total >= 55.0 and cloud_low >= 20.0))
             rain_base_factor = 1.0 - 0.40 * smooth_weight(raw_rain_est, 0.0, 3.0)
@@ -1226,7 +1229,8 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
             mid_lift_ft = 4200.0 * smooth_weight(cloud_mid, 50.0, 90.0) if (cloud_low >= 35.0 and rh700_val >= 65.0) else 0.0
             high_lift_ft = 8000.0 * smooth_weight(cloud_high, 55.0, 92.0) if (cloud_low >= 35.0 or cloud_mid >= 45.0) else 0.0
             conv_dyn_w = smooth_weight(-w700_val, 0.03, 0.22) * smooth_weight(rh700_val, 55.0, 82.0)
-            conv_lift_ft = 11500.0 * smooth_weight(cape_val, 550.0, 2100.0) * (0.35 + 0.65 * conv_dyn_w)
+            # Đỉnh mây đối lưu gắn với cả CAPE và mức độ nâng/ẩm tầng 700hPa để tránh đẩy trần quá cao khi khô/nghịch nhiệt
+            conv_lift_ft = 11000.0 * smooth_weight(cape_val, 550.0, 2200.0) * (0.25 + 0.75 * conv_dyn_w)
             thickness = (1800.0 + cloud_total * 22.0 + min(cape_val, 1500.0) * 0.45 + mid_lift_ft + high_lift_ft + conv_lift_ft) * convective_boost
             cloud_top_ft = round(clamp(cloud_base_ft + max(1500.0, thickness), 1500.0, 42000.0), 0)
 
@@ -1270,16 +1274,19 @@ def calibrate_visibility_and_wind(
     month = dt.month
     terrain = airport_cfg.get("terrain", "delta")
     fog_bias_m = float(airport_cfg.get("fog_bias_km", 0.0)) * 1000.0
-    wind_cap_kmh = float(airport_cfg.get("wind_cap_kmh", 5.5))
+    wind_cap_kmh = float(airport_cfg.get("wind_cap_kmh", 6.0))
 
     is_nom_season = terrain in ("valley_basin", "delta") and (2 <= month <= 4)
     is_dry_season = month in (11, 12, 1)
 
+    # Giảm nhiễu gió đêm/sáng sớm lớp biên ổn định khi không có dông/gió giật mạnh
     evening_in = (1.0 - smooth_weight(hour, 19.0, 22.0)) if hour >= 19 else 0.0
     morning_out = (1.0 - smooth_weight(hour, 5.0, 8.0)) if hour <= 8 else 0.0
     night_w = max(evening_in, morning_out)
     rh_w = smooth_weight(fc.relative_humidity_2m, 80.0, 95.0)
-    calm_w = night_w * rh_w * (1.2 if is_nom_season else 1.0)
+    gust_kmh = fc.wind_gusts_10m if wind_unit == "kmh" else fc.wind_gusts_10m * 3.6
+    no_strong_gust = 1.0 - smooth_weight(gust_kmh, 25.0, 40.0)
+    calm_w = night_w * rh_w * no_strong_gust * (1.2 if is_nom_season else 1.0)
     if calm_w > 0.05:
         cap_val = wind_cap_kmh if wind_unit == "kmh" else (wind_cap_kmh / 3.6)
         blend_factor = min(calm_w, 0.85)
@@ -1324,7 +1331,7 @@ def process_forecast_models(
     wind_unit: str = "kmh",
     airport_cfg: Dict[str, Any] | None = None,
 ) -> List[HourlyForecast]:
-    cfg = airport_cfg or {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 5.5, "lat": 20.0}
+    cfg = airport_cfg or {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 6.0, "lat": 20.0}
     terrain = cfg.get("terrain", "delta")
     lat = float(cfg.get("lat", 20.0))
 
@@ -1505,7 +1512,7 @@ def process_forecast_models(
                 )
             )
         fc.confidence_note = (
-            f"Open-Meteo (v4.40.0) — {drizzle_note}" if is_drizzle else "Open-Meteo (v4.40.0)"
+            f"Open-Meteo (v4.41.0) — {drizzle_note}" if is_drizzle else "Open-Meteo (v4.41.0)"
         )
 
     return forecasts
@@ -1723,7 +1730,7 @@ def get_processed_airport_forecasts(
     airport_cfg = dict(
         next(
             (cfg for cfg in AIRPORT_DATABASE.values() if cfg.get("code") == airport_code),
-            {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 5.5},
+            {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 6.0},
         )
     )
     airport_cfg["lat"] = lat
