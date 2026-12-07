@@ -55,43 +55,87 @@ next_cycle_dt = datetime.strptime(current_cycle, "%Y-%m-%d %H:%M").replace(tzinf
 airport_list = list(AIRPORT_DATABASE.keys())
 if "selected_airport" not in st.session_state or st.session_state["selected_airport"] not in AIRPORT_DATABASE:
     st.session_state["selected_airport"] = airport_list[0]
+if "page_section" not in st.session_state:
+    st.session_state["page_section"] = "intro"
 
-col_title, col_doc = st.columns([3.8, 1.3])
-with col_title:
-    st.title("✈️ Dự báo Mưa, Dông & Khí tượng Sân bay Việt Nam")
-    st.caption(f"Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
+
+# ==============================================================================
+# PHẦN 1: PHẦN MỞ ĐẦU (GIỚI THIỆU & CHỌN SÂN BAY)
+# ==============================================================================
+if st.session_state["page_section"] == "intro":
+    _, col_center, _ = st.columns([0.6, 2.8, 0.6])
+    with col_center:
+        st.markdown(
+            """
+            <div class="hero-card">
+                <div class="hero-badge">✈️ HỆ THỐNG KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM • v4.41.0</div>
+                <div class="hero-heading">Chào mừng đến với Nền tảng Dự báo Thời tiết Sân bay</div>
+                <p class="hero-subtext">
+                    Cung cấp bản tin dự báo chi tiết từng giờ về mưa, dông đối lưu, tầm nhìn,
+                    trần mây và gió bề mặt phục vụ khai thác bay tại các cảng hàng không
+                    trên toàn quốc.
+                </p>
+                <div class="hero-prompt">🎯 Bạn muốn dự báo cho sân bay nào?</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        default_idx = airport_list.index(st.session_state["selected_airport"])
+        picked_airport = st.selectbox(
+            "Chọn sân bay / khu vực",
+            options=airport_list,
+            index=default_idx,
+            label_visibility="collapsed",
+            key="intro_airport_select",
+        )
+
+        if st.button("Xem dự báo ngay", type="primary", use_container_width=True, key="btn_enter_forecast"):
+            st.session_state["selected_airport"] = picked_airport
+            st.session_state["page_section"] = "forecast"
+            st.rerun()
+
+    st.stop()
+
+
+# ==============================================================================
+# PHẦN 2: PHẦN DỰ BÁO CHỌN SÂN BAY
+# ==============================================================================
+col_hdr, col_switch, col_doc = st.columns([2.4, 2.0, 1.3])
+with col_hdr:
+    st.title("✈️ Dự báo Khí tượng Sân bay")
+    st.caption(f"Phiên bản v4.41.0 (Modular) • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
+with col_switch:
+    current_idx = airport_list.index(st.session_state["selected_airport"])
+    switched_airport = st.selectbox(
+        "Đổi sân bay dự báo",
+        options=airport_list,
+        index=current_idx,
+        key="forecast_airport_switcher",
+    )
+    if switched_airport != st.session_state["selected_airport"]:
+        st.session_state["selected_airport"] = switched_airport
+        st.rerun()
 with col_doc:
     st.write("")
     if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", use_container_width=True, key="btn_top_doc"):
         show_model_presentation_modal()
 
-col_f0, col_f1, col_f2, col_f3 = st.columns([2.1, 1.4, 1.0, 1.1])
-with col_f0:
-    current_idx = airport_list.index(st.session_state["selected_airport"])
-    picked_airport = st.selectbox(
-        "Chọn sân bay / khu vực",
-        options=airport_list,
-        index=current_idx,
-        key="airport_selector",
-    )
-    if picked_airport != st.session_state["selected_airport"]:
-        st.session_state["selected_airport"] = picked_airport
-        st.rerun()
+selected_airport = st.session_state["selected_airport"]
 
+col_f1, col_f2, col_f3 = st.columns([1.4, 1.1, 1.2])
 with col_f1:
     horizon_label = st.selectbox(
         "Khoảng thời gian hiển thị",
         options=list(HORIZON_OPTIONS.keys()),
         index=1,
     )
-
 with col_f2:
     wind_unit_label = st.selectbox(
         "Đơn vị gió",
         options=["m/s", "km/h"],
         index=0,
     )
-
 with col_f3:
     cloud_unit_label = st.selectbox(
         "Độ cao mây",
@@ -99,7 +143,6 @@ with col_f3:
         index=0,
     )
 
-selected_airport = st.session_state["selected_airport"]
 cloud_unit = CLOUD_UNIT_OPTIONS.get(cloud_unit_label, "m")
 airport_cfg = AIRPORT_DATABASE[selected_airport]
 lat = float(airport_cfg["lat"])
