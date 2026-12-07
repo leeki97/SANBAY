@@ -268,22 +268,22 @@ def classify_cloud_and_convection(
 
     has_convective_cloud = (
         fc.weather_code in (95, 96, 99)
-        or fc.cloud_cover >= 30.0
-        or fc.cloud_cover_low >= 22.0
-        or fc.cloud_cover_mid >= 30.0
+        or fc.cloud_cover >= 25.0
+        or fc.cloud_cover_low >= 15.0
+        or fc.cloud_cover_mid >= 25.0
     )
 
     is_cb = has_convective_cloud and (
         fc.weather_code in (95, 96, 99)
         or (
-            fc.cape >= (1100.0 if is_cold_season else 850.0)
+            fc.cape >= (1200.0 if is_cold_season else 850.0)
             and lift >= (0.18 if is_cold_season else 0.12)
             and top_m >= 7500.0
             and (rain_amt >= 0.2 or fc.relative_humidity_700hPa >= 72.0)
         )
         or (
             t_prob >= 75.0
-            and fc.cape >= (750.0 if is_cold_season else 550.0)
+            and fc.cape >= (800.0 if is_cold_season else 550.0)
             and top_m >= 7000.0
         )
     )
@@ -293,12 +293,12 @@ def classify_cloud_and_convection(
         and has_convective_cloud
         and (
             (
-                fc.cape >= (600.0 if is_cold_season else 420.0)
+                fc.cape >= (650.0 if is_cold_season else 420.0)
                 and (lift >= 0.10 or rain_amt >= 0.5)
                 and top_m >= 4500.0
             )
             or (
-                fc.cape >= (450.0 if is_cold_season else 320.0)
+                fc.cape >= (500.0 if is_cold_season else 320.0)
                 and lift >= 0.10
                 and 300.0 <= base_m <= 1600.0
                 and fc.cloud_cover_low >= 40.0
@@ -306,7 +306,7 @@ def classify_cloud_and_convection(
             )
             or (
                 t_prob >= 60.0
-                and fc.cape >= (450.0 if is_cold_season else 320.0)
+                and fc.cape >= (500.0 if is_cold_season else 320.0)
                 and lift >= 0.08
             )
         )
@@ -333,7 +333,7 @@ def classify_cloud_and_convection(
             conv_alert = "Cu con phát triển — có thể dông/mưa rào cục bộ hoặc ít mưa tại điểm"
         else:
             conv_alert = "Cu con phát triển mạnh — thường kèm mưa rào/dông"
-    elif has_convective_cloud and fc.cape >= (320.0 if is_cold_season else 200.0) and lift >= 0.07 and not low_stratus_regime:
+    elif has_convective_cloud and fc.cape >= (350.0 if is_cold_season else 200.0) and lift >= 0.07 and not low_stratus_regime:
         conv_alert = "Đối lưu vừa (Cu / Cumed — chú ý dòng thăng giáng)"
     else:
         conv_alert = "Ít đối lưu"
@@ -397,7 +397,6 @@ def classify_cloud_and_convection(
         cloud_hint = "Mây hỗn hợp nhiều tầng"
 
     return cloud_hint, conv_alert
-
 
 def _climate_zone_by_lat(lat: float) -> str:
     if lat >= 17.5:
@@ -1413,44 +1412,44 @@ def process_forecast_models(
             0.0,
             1.0,
         )
-        effective_cape = fc.cape * (0.68 if is_cold_season else 1.0) * (0.45 + 0.55 * conv_trigger_w)
+        effective_cape = fc.cape * (0.55 if is_cold_season else 1.0) * (0.35 + 0.65 * conv_trigger_w)
 
         has_conv_cloud_support = (
             thunder_weather_code
-            or fc.cloud_cover >= 30.0
-            or fc.cloud_cover_low >= 22.0
-            or fc.cloud_cover_mid >= 30.0
+            or fc.cloud_cover >= 25.0
+            or fc.cloud_cover_low >= 15.0
+            or fc.cloud_cover_mid >= 25.0
             or rain_amount >= 0.2
         )
 
         thunder_z = (
-            -7.35
-            + 0.00185 * effective_cape
+            -7.60
+            + 0.00175 * effective_cape
             + 0.007 * model_pop
             + 0.28 * min(rain_amount, 4.0)
             + 0.004 * fc.moisture_score
             + 0.006 * fc.lifting_score
             + (2.35 if thunder_weather_code else 0.0)
-            - (0.65 if is_cold_season and not thunder_weather_code else 0.0)
+            - (0.85 if is_cold_season and not thunder_weather_code else 0.0)
         )
         thunder_prob = sigmoid(thunder_z) * 100.0
 
-        cape_damp = 0.20 + 0.80 * smooth_weight(effective_cape, 280.0, 950.0)
+        cape_damp = 0.20 + 0.80 * smooth_weight(effective_cape, 300.0, 1000.0)
         if not thunder_weather_code:
-            thunder_prob = min(thunder_prob, thunder_prob * cape_damp + (8.0 * (1.0 - cape_damp)))
+            thunder_prob = min(thunder_prob, thunder_prob * cape_damp + (6.0 * (1.0 - cape_damp)))
             if lift_up < 0.04 and rain_amount < 0.2:
-                thunder_prob = min(thunder_prob, 28.0 if is_cold_season else 38.0)
+                thunder_prob = min(thunder_prob, 22.0 if is_cold_season else 35.0)
             if fc.relative_humidity_700hPa < 55.0 and rain_amount < 0.2:
-                thunder_prob = min(thunder_prob, 32.0)
+                thunder_prob = min(thunder_prob, 25.0)
             if not has_conv_cloud_support:
-                cloud_scale = smooth_weight(max(fc.cloud_cover, fc.cloud_cover_low, fc.cloud_cover_mid), 5.0, 30.0)
-                thunder_prob = min(thunder_prob * (0.15 + 0.85 * cloud_scale), 12.0 if is_cold_season else 18.0)
+                cloud_scale = smooth_weight(max(fc.cloud_cover, fc.cloud_cover_low, fc.cloud_cover_mid), 5.0, 25.0)
+                thunder_prob = min(thunder_prob * (0.10 + 0.90 * cloud_scale), 8.0 if is_cold_season else 12.0)
 
         if thunder_weather_code:
             thunder_prob = max(thunder_prob, 68.0)
         elif (
             has_conv_cloud_support
-            and fc.cape >= (1150.0 if is_cold_season else 850.0)
+            and fc.cape >= (1200.0 if is_cold_season else 850.0)
             and lift_up >= (0.14 if is_cold_season else 0.10)
             and fc.relative_humidity_700hPa >= 65.0
         ):
