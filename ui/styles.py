@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""CSS giao diện và màn hình đăng nhập hệ thống."""
+"""CSS giao diện hệ thống."""
 
 from __future__ import annotations
 
@@ -131,20 +131,3 @@ html, body, [class*="css"] {
 
 def inject_app_styles() -> None:
     st.markdown(APP_CSS, unsafe_allow_html=True)
-
-
-def render_login_screen() -> None:
-    col1, col2, col3 = st.columns([1, 1.2, 1])
-    with col2:
-        st.markdown("### ✈️ Đăng nhập Hệ thống Khí tượng Sân bay")
-        st.caption("Tài khoản: admin | Mật khẩu: 123")
-        with st.form("login_form"):
-            username = st.text_input("Tên đăng nhập", value="admin")
-            password = st.text_input("Mật khẩu", type="password")
-            submit = st.form_submit_button("Truy cập hệ thống", width="stretch")
-            if submit:
-                if username == "admin" and password == "123":
-                    st.session_state["logged_in"] = True
-                    st.rerun()
-                else:
-                    st.error("Sai mật khẩu! Mật khẩu hiện tại là: 123")
