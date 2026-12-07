@@ -15,6 +15,18 @@ html, body, [class*="css"] {
 
 .main { background-color: #f8fafc; }
 
+.welcome-banner {
+    background: linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%);
+    border: 1px solid #bfdbfe;
+    border-left: 5px solid #1d4ed8;
+    padding: 12px 18px;
+    border-radius: 6px;
+    margin-bottom: 12px;
+    font-size: 14px;
+    line-height: 1.55;
+    color: #1e293b;
+}
+
 .summary-box {
     background-color: #ffffff;
     border-left: 5px solid #1e3a8a;
