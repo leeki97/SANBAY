@@ -60,7 +60,7 @@ if "page_section" not in st.session_state:
 
 
 # ==============================================================================
-# PHẦN 1: PHẦN MỞ ĐẦU (GIỚI THIỆU & CHỌN SÂN BAY — ĐÃ BỎ PHẦN KHÍ TƯỢNG KHÔNG QUÂN)
+# PHẦN 1: PHẦN MỞ ĐẦU (GIỚI THIỆU & CHỌN SÂN BAY)
 # ==============================================================================
 if st.session_state["page_section"] == "intro":
     _, col_center, _ = st.columns([0.6, 2.8, 0.6])
@@ -138,22 +138,22 @@ with col_f1:
 with col_f2:
     wind_unit_label = st.selectbox(
         "Đơn vị gió",
-        options=["km/h", "m/s"],
+        options=["m/s", "km/h"],
         index=0,
     )
 with col_f3:
     cloud_unit_label = st.selectbox(
         "Độ cao mây",
-        options=list(CLOUD_UNIT_OPTIONS.keys()),
+        options=["Mét (m)", "Feet (ft)"],
         index=0,
     )
 
-cloud_unit = CLOUD_UNIT_OPTIONS[cloud_unit_label]
+cloud_unit = CLOUD_UNIT_OPTIONS.get(cloud_unit_label, "m")
 airport_cfg = AIRPORT_DATABASE[selected_airport]
 lat = float(airport_cfg["lat"])
 lon = float(airport_cfg["lon"])
 airport_code = str(airport_cfg.get("code", "VN"))
-api_wind_unit = "kmh" if wind_unit_label == "km/h" else "ms"
+api_wind_unit = "ms" if wind_unit_label == "m/s" else "kmh"
 
 try:
     with st.spinner(f"Đang tải và xử lý dữ liệu khí tượng cho {selected_airport}..."):
