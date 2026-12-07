@@ -36,7 +36,6 @@ from ui.charts_tables import (
     render_aviation_charts,
     render_rp5_horizontal_table,
 )
-from ui.presentation import show_model_presentation_modal
 from ui.styles import inject_app_styles
 
 st.set_page_config(
@@ -59,38 +58,21 @@ if "page_section" not in st.session_state:
     st.session_state["page_section"] = "intro"
 
 
-def _render_top_bar(show_back_to_intro: bool = False) -> None:
-    if show_back_to_intro:
-        col_back, _, col_doc = st.columns([1.4, 3.0, 1.3])
-        with col_back:
-            if st.button("← Lời giới thiệu mở đầu", use_container_width=True, key="btn_back_intro"):
-                st.session_state["page_section"] = "intro"
-                st.rerun()
-    else:
-        _, col_doc = st.columns([4.4, 1.3])
-
-    with col_doc:
-        if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", use_container_width=True, key="btn_top_doc"):
-            show_model_presentation_modal()
-
-
 # ==============================================================================
 # PHẦN 1: PHẦN MỞ ĐẦU (GIỚI THIỆU & CHỌN SÂN BAY)
 # ==============================================================================
 if st.session_state["page_section"] == "intro":
-    _render_top_bar(show_back_to_intro=False)
-
     _, col_center, _ = st.columns([0.6, 2.8, 0.6])
     with col_center:
         st.markdown(
             """
             <div class="hero-card">
-                <div class="hero-badge">✈️ HỆ THỐNG KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM • v4.41.0</div>
+                <div class="hero-badge">✈️ HỆ THỐNG KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM</div>
                 <div class="hero-heading">Chào mừng đến với Nền tảng Dự báo Thời tiết Sân bay</div>
                 <p class="hero-subtext">
                     Cung cấp bản tin dự báo chi tiết từng giờ về mưa, dông đối lưu, tầm nhìn,
                     trần mây và gió bề mặt phục vụ khai thác bay tại các cảng hàng không
-                    trên toàn quốc và ngoài ra kèm theo tài liệu Khí tượng hàng không cho phi công.
+                    trên toàn quốc.
                 </p>
                 <div class="hero-prompt">🎯 Bạn muốn dự báo cho sân bay nào?</div>
             </div>
@@ -118,12 +100,16 @@ if st.session_state["page_section"] == "intro":
 # ==============================================================================
 # PHẦN 2: PHẦN DỰ BÁO CHỌN SÂN BAY
 # ==============================================================================
-_render_top_bar(show_back_to_intro=True)
+col_back, _ = st.columns([1.4, 4.3])
+with col_back:
+    if st.button("← Lời giới thiệu mở đầu", use_container_width=True, key="btn_back_intro"):
+        st.session_state["page_section"] = "intro"
+        st.rerun()
 
 col_hdr, col_switch = st.columns([2.6, 2.2])
 with col_hdr:
     st.title("✈️ Dự báo Khí tượng Sân bay")
-    st.caption(f"Phiên bản v4.41.0 (Modular) • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
+    st.caption(f"Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
 with col_switch:
     current_idx = airport_list.index(st.session_state["selected_airport"])
     switched_airport = st.selectbox(
