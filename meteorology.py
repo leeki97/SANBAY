@@ -273,7 +273,6 @@ def _dominant_cloud_layer(fc: HourlyForecast, base_m: float, top_m: float) -> st
     mid_pct = clamp(fc.cloud_cover_mid)
     high_pct = clamp(fc.cloud_cover_high)
 
-    # Trọng số tầng có xét độ cao chân/đỉnh mây thực tế
     low_eff = low_pct * (1.20 if base_m <= 1500.0 else (1.05 if base_m <= 2500.0 else 0.80))
     mid_eff = mid_pct * (1.15 if (2000.0 <= base_m <= 6500.0 or 3000.0 <= top_m <= 7500.0) else 0.90)
     high_eff = high_pct * (1.15 if top_m >= 6000.0 else 0.85)
@@ -324,12 +323,14 @@ def classify_cloud_and_convection(
     high_pct = clamp(fc.cloud_cover_high)
     dom_layer = _dominant_cloud_layer(fc, base_m, top_m)
 
+    # Mây Cufra / mây thấp chỉ có ý nghĩa khi % mây thấp đủ lớn và chân mây thấp/xáo trộn phù hợp
+    has_low_cloud_deck = low_pct >= 25.0 and base_m <= 850.0
     has_cufra_signal = (
         low_pct >= 25.0
         and (
             base_m <= 450.0
-            or fc.wind_speed_10m >= 4.0
-            or (0.04 <= lift <= 0.14 and fc.cape < 350.0)
+            or (fc.wind_speed_10m >= 4.0 and base_m <= 900.0)
+            or (0.04 <= lift <= 0.14 and fc.cape < 350.0 and base_m <= 900.0)
         )
     )
 
@@ -424,18 +425,23 @@ def classify_cloud_and_convection(
                 cloud_hint = f"Tổ hợp mây Cu con + tầng trung ({mid_label}) (nguy cơ dông){pct_tag}"
             else:
                 cloud_hint = f"Tổ hợp mây Cu con phát triển (nguy cơ dông){pct_tag}"
-    elif not has_rain and vis_km < 1.0 and is_fog_or_mist:
+    elif not has_rain and vis_km < 1.0 and (is_fog_or_mist or spread <= 0.8):
         if has_cufra_signal:
             cloud_hint = f"Sương mù (FG) kèm mây Cufra thấp (không mưa){pct_tag}"
         else:
-            cloud_hint = f"Sương mù (FG) / mù dày sát mặt đất (không mưa){pct_tag}"
-    elif not has_rain and vis_km < 6.0 and (is_fog_or_mist or (base_m <= 250.0 and low_pct >= 25.0)):
+            cloud_hint = f"Sương mù (FG) sát mặt đất (không mưa){pct_tag}"
+    elif not has_rain and vis_km < 6.0 and is_fog_or_mist and (has_low_cloud_deck or base_m <= 300.0):
         if has_cufra_signal:
             cloud_hint = f"Mù ẩm (BR) kèm mây Cufra / Sc thấp (không mưa){pct_tag}"
         else:
             cloud_hint = f"Mù ẩm (BR) / mây Sc thấp (không mưa){pct_tag}"
+    elif not has_rain and vis_km < 6.0 and is_fog_or_mist and low_pct < 20.0:
+        cloud_hint = f"Mù ẩm (BR) / nguy cơ sương mù sát mặt đất (ít mây tầng thấp, không mưa){pct_tag}"
     elif dom_layer == "clear" or (fc.cloud_cover < 15.0 and low_pct < 15.0 and mid_pct < 15.0 and high_pct < 20.0):
-        cloud_hint = f"Ít mây / quang mây{pct_tag}"
+        if not has_rain and spread <= 1.5 and fc.relative_humidity_2m >= 85.0:
+            cloud_hint = f"Ít mây / quang mây (ẩm cao, chú ý mù/sương sáng sớm){pct_tag}"
+        else:
+            cloud_hint = f"Ít mây / quang mây{pct_tag}"
     elif is_cb:
         cloud_hint = (
             f"Nghi mây Cb + mây trung ({mid_label}){pct_tag}"
@@ -460,7 +466,7 @@ def classify_cloud_and_convection(
         cloud_hint = (
             f"Nghi mây Cufra / Sc thấp (chân mây thấp ~50–140m, không mưa){pct_tag}"
             if has_cufra_signal
-            else f"Nghi mây Sc thấp / mù ẩm (chân mây thấp ~50–140m, không mưa){pct_tag}"
+            else f"Nghi mây Sc thấp (chân mây thấp ~50–140m, không mưa){pct_tag}"
         )
     elif has_rain and ((base_m <= 250.0 and low_pct >= 35.0) or (base_m < 320.0 and low_pct >= 50.0)):
         if is_drizzle:
