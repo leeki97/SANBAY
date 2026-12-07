@@ -36,6 +36,7 @@ from ui.charts_tables import (
     render_aviation_charts,
     render_rp5_horizontal_table,
 )
+from ui.presentation import show_model_presentation_modal
 from ui.styles import inject_app_styles
 
 st.set_page_config(
@@ -59,7 +60,7 @@ if "page_section" not in st.session_state:
 
 
 # ==============================================================================
-# PHẦN 1: PHẦN MỞ ĐẦU (GIỚI THIỆU & CHỌN SÂN BAY)
+# PHẦN 1: PHẦN MỞ ĐẦU (GIỚI THIỆU & CHỌN SÂN BAY — ĐÃ BỎ PHẦN KHÍ TƯỢNG KHÔNG QUÂN)
 # ==============================================================================
 if st.session_state["page_section"] == "intro":
     _, col_center, _ = st.columns([0.6, 2.8, 0.6])
@@ -67,7 +68,7 @@ if st.session_state["page_section"] == "intro":
         st.markdown(
             """
             <div class="hero-card">
-                <div class="hero-badge">✈️ HỆ THỐNG KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM</div>
+                <div class="hero-badge">✈️ HỆ THỐNG KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM • v4.41.0</div>
                 <div class="hero-heading">Chào mừng đến với Nền tảng Dự báo Thời tiết Sân bay</div>
                 <p class="hero-subtext">
                     Cung cấp bản tin dự báo chi tiết từng giờ về mưa, dông đối lưu, tầm nhìn,
@@ -100,16 +101,19 @@ if st.session_state["page_section"] == "intro":
 # ==============================================================================
 # PHẦN 2: PHẦN DỰ BÁO CHỌN SÂN BAY
 # ==============================================================================
-col_back, _ = st.columns([1.4, 4.3])
+col_back, _, col_doc = st.columns([1.4, 3.0, 1.3])
 with col_back:
     if st.button("← Lời giới thiệu mở đầu", use_container_width=True, key="btn_back_intro"):
         st.session_state["page_section"] = "intro"
         st.rerun()
+with col_doc:
+    if st.button("📚 KHÍ TƯỢNG KHÔNG QUÂN", use_container_width=True, key="btn_top_doc"):
+        show_model_presentation_modal()
 
 col_hdr, col_switch = st.columns([2.6, 2.2])
 with col_hdr:
     st.title("✈️ Dự báo Khí tượng Sân bay")
-    st.caption(f"Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
+    st.caption(f"Phiên bản v4.41.0 (Modular) • Giờ hệ thống: {now_vn.strftime('%H:%M %d/%m/%Y')} (UTC+7)")
 with col_switch:
     current_idx = airport_list.index(st.session_state["selected_airport"])
     switched_airport = st.selectbox(
@@ -169,7 +173,7 @@ if not all_forecasts:
     st.stop()
 
 st.caption(
-    f"📍 Sân bay: **{selected_airport}** • Đồng bộ lúc: **{fetched_at}** • Chu kỳ 3h: `{current_cycle[11:]}` "
+    f"🕒 Dữ liệu đồng bộ lúc: **{fetched_at}** • Chu kỳ 3h: `{current_cycle[11:]}` "
     f"(Tự động làm mới sau `{next_cycle_dt.strftime('%H:%M')}`) • *Chân/đỉnh mây là ước lượng mô hình NWP, không thay thế METAR/AWOS*"
 )
 
