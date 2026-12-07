@@ -125,7 +125,7 @@ if not all_forecasts:
     st.stop()
 
 st.caption(
-    f"📍 Sân bay: **{selected_airport}** • Đồng bộ lúc: **{fetched_at}** • Chu kỳ 3h: `{current_cycle[11:]}` "
+    f"🕒 Dữ liệu đồng bộ lúc: **{fetched_at}** • Chu kỳ 3h: `{current_cycle[11:]}` "
     f"(Tự động làm mới sau `{next_cycle_dt.strftime('%H:%M')}`) • *Chân/đỉnh mây là ước lượng mô hình NWP, không thay thế METAR/AWOS*"
 )
 
@@ -237,4 +237,57 @@ st.markdown(
     '<span class="legend-pill" style="background:#fef08a;">Tầm nhìn &lt; 5.0 km</span>'
     '<span class="legend-pill" style="background:#fed7aa;">Tầm nhìn &lt; 1.6 km</span>'
     '<span class="legend-pill" style="background:#fecaca;">Tầm nhìn &lt; 0.8 km / Chân mây &lt; 500 ft / Cb cao</span>'
-    '<span class="legend-pill
+    '<span class="legend-pill" style="background:#ffedd5;">Gió giật / Đối lưu mạnh</span>'
+    '</div>',
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    render_rp5_horizontal_table(
+        table_forecasts,
+        wind_unit_text=wind_unit_label,
+        cloud_unit=cloud_unit,
+        group_filter=table_group,
+        selected_day=selected_day_24h,
+    ),
+    unsafe_allow_html=True,
+)
+drag_nonce = f"{airport_code}-{horizon_hours}-{selected_day_24h or 'all'}-{wind_unit_label}-{cloud_unit}-{table_group}"
+enable_horizontal_drag_scroll("rp5-container", render_nonce=drag_nonce)
+
+st.subheader(f"📈 Biểu đồ Nhiệt độ, Tầm nhìn & Lượng mưa ({active_horizon_label})")
+render_aviation_charts(table_forecasts, airport_name=selected_airport)
+
+df_export = pd.DataFrame([
+    {
+        "thoi_gian": fc.forecast_time,
+        "nhiet_do_c": fc.temperature_2m,
+        "diem_suong_c": fc.dew_point_2m,
+        "do_am_2m_pct": fc.relative_humidity_2m,
+        "do_am_850hpa_pct": fc.relative_humidity_850hPa,
+        "pop_hieu_chinh_pct": fc.pop_calibrated,
+        "nguy_co_dong_pct": fc.thunder_probability,
+        "luong_mua_mm": max(fc.precipitation, fc.rain, fc.showers),
+        f"chan_may_{cloud_unit}": convert_cloud_ft(fc.estimated_cloud_base_ft, cloud_unit),
+        f"dinh_may_{cloud_unit}": convert_cloud_ft(fc.estimated_cloud_top_ft, cloud_unit),
+        "dang_may_goi_y": fc.cloud_type_hint,
+        "canh_bao_doi_luu": fc.convection_alert,
+        "tam_nhin_hieu_chinh_km": round(fc.visibility_m / 1000.0, 2),
+        f"gio_{wind_unit_label}": fc.wind_speed_10m,
+        f"gio_giat_{wind_unit_label}": fc.wind_gusts_10m,
+    }
+    for fc in table_forecasts
+])
+
+csv_filename = slugify_airport_filename(
+    selected_airport, airport_code, len(table_forecasts) if selected_day_24h else horizon_hours
+)
+
+st.write("")
+st.download_button(
+    label=f"⬇️ Tải dữ liệu CSV ({active_horizon_label})",
+    data=df_export.to_csv(index=False).encode("utf-8-sig"),
+    file_name=csv_filename,
+    mime="text/csv",
+    use_container_width=True,
+)
