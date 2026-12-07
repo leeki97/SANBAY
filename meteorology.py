@@ -98,7 +98,11 @@ def _extract_series_with_fallback(
 ) -> float:
     if 0 <= index < len(series):
         raw = series[index]
-        if raw is not None and not (isinstance(raw, float) and (math.isnan(raw) or math.isinf(raw))) and str(raw).lower() != "nan":
+        if (
+            raw is not None
+            and not (isinstance(raw, float) and (math.isnan(raw) or math.isinf(raw)))
+            and str(raw).lower() != "nan"
+        ):
             try:
                 return float(raw)
             except (TypeError, ValueError):
@@ -106,7 +110,11 @@ def _extract_series_with_fallback(
 
     if fallback_series and 0 <= index < len(fallback_series):
         fb = fallback_series[index]
-        if fb is not None and not (isinstance(fb, float) and (math.isnan(fb) or math.isinf(fb))) and str(fb).lower() != "nan":
+        if (
+            fb is not None
+            and not (isinstance(fb, float) and (math.isnan(fb) or math.isinf(fb)))
+            and str(fb).lower() != "nan"
+        ):
             try:
                 return round(float(fb) * scale, 1)
             except (TypeError, ValueError):
@@ -116,7 +124,11 @@ def _extract_series_with_fallback(
         for candidate_idx in (index - offset, index + offset):
             if 0 <= candidate_idx < len(series):
                 cand = series[candidate_idx]
-                if cand is not None and not (isinstance(cand, float) and (math.isnan(cand) or math.isinf(cand))) and str(cand).lower() != "nan":
+                if (
+                    cand is not None
+                    and not (isinstance(cand, float) and (math.isnan(cand) or math.isinf(cand)))
+                    and str(cand).lower() != "nan"
+                ):
                     try:
                         return float(cand)
                     except (TypeError, ValueError):
@@ -241,6 +253,20 @@ def detect_drizzle_condition(fc: HourlyForecast, lat: float | None = None) -> tu
     return False, ""
 
 
+def _strip_st_when_dry(cloud_hint: str, has_rain: bool) -> str:
+    """Bảo đảm tuyệt đối không có nhãn mây St khi không có mưa."""
+    if has_rain:
+        return cloud_hint
+    if not re.search(r"\bst\b", cloud_hint, flags=re.IGNORECASE):
+        return cloud_hint
+
+    cleaned = re.sub(r"\s*/\s*St\b", "", cloud_hint, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bSt\s*/\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bSt\b", "Sc", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    return cleaned or "Nghi mây Sc thấp (không mưa)"
+
+
 def classify_cloud_and_convection(
     fc: HourlyForecast,
     thunder_prob: float | None = None,
@@ -318,7 +344,7 @@ def classify_cloud_and_convection(
         or fc.relative_humidity_700hPa >= 75.0
         or (3000.0 <= top_m <= 7500.0 and (is_cb or is_cu_con))
     )
-    mid_label = "As / Ac" if (fc.relative_humidity_700hPa >= 75.0 or rain_amt > 0.0 or is_cb) else "Ac / As"
+    mid_label = "As / Ac" if (fc.relative_humidity_700hPa >= 75.0 or has_rain or is_cb) else "Ac / As"
     high_thunder_certain = (
         fc.weather_code in (95, 96, 99)
         or (has_convective_cloud and t_prob >= 70.0 and (is_cb or is_cu_con))
@@ -356,24 +382,22 @@ def classify_cloud_and_convection(
         cloud_hint = f"Nghi mây Cb + mây trung ({mid_label})" if has_mid_cloud else "Nghi mây Cb (đối lưu sâu, thường kèm dông)"
     elif is_cu_con:
         cloud_hint = f"Nghi mây Cu con + mây trung ({mid_label})" if has_mid_cloud else "Nghi mây Cu con (phát triển đối lưu, thường kèm dông)"
-    elif (
-        (has_rain and base_m <= 140.0 and fc.cloud_cover_low >= 60.0 and fc.cloud_cover >= 75.0 and fc.relative_humidity_2m >= 88.0 and spread <= 2.0)
-        or (has_rain and base_m <= 140.0 and fc.cloud_cover_low >= 70.0 and fc.relative_humidity_2m >= 90.0 and spread <= 1.6 and fc.visibility_m <= 4000.0)
+    elif has_rain and (
+        (base_m <= 140.0 and fc.cloud_cover_low >= 60.0 and fc.cloud_cover >= 75.0 and fc.relative_humidity_2m >= 88.0 and spread <= 2.0)
+        or (base_m <= 140.0 and fc.cloud_cover_low >= 70.0 and fc.relative_humidity_2m >= 90.0 and spread <= 1.6 and fc.visibility_m <= 4000.0)
     ):
         if is_drizzle:
             cloud_hint = "Nghi mây St mưa/phùn (chân mây thấp ~50–140m)"
         else:
             cloud_hint = "Nghi mây St mưa (chân mây thấp ~50–140m)"
     elif not has_rain and base_m <= 140.0 and fc.cloud_cover_low >= 60.0:
-        # Không có mưa: không cho là mây St
         cloud_hint = "Nghi mây Sc thấp / mù ẩm (chân mây thấp ~50–140m, không mưa)"
-    elif (has_rain and base_m <= 250.0 and fc.cloud_cover_low >= 35.0) or (has_rain and base_m < 320.0 and fc.cloud_cover_low >= 50.0):
+    elif has_rain and ((base_m <= 250.0 and fc.cloud_cover_low >= 35.0) or (base_m < 320.0 and fc.cloud_cover_low >= 50.0)):
         if is_drizzle:
             cloud_hint = "Nghi mây St / Cufra thấp (có thể kèm mưa phùn nhẹ)"
         else:
             cloud_hint = "Nghi mây Cufra / St thấp (ảnh hưởng hạ cánh)"
     elif not has_rain and base_m < 320.0 and fc.cloud_cover_low >= 35.0:
-        # Không có mưa: không cho là mây St
         cloud_hint = "Nghi mây Cufra / Sc thấp (ảnh hưởng hạ cánh, không mưa)"
     elif 300.0 <= base_m <= 850.0 and fc.cloud_cover_low >= 45.0:
         if fc.cape >= (420.0 if is_cold_season else 260.0) and lift >= 0.08:
@@ -396,7 +420,7 @@ def classify_cloud_and_convection(
     elif fc.cloud_cover_high >= 45.0 and top_m >= 6000.0 and fc.cloud_cover_low < 35.0:
         cloud_hint = "Nghi mây cao (Ci / Cs / Cc)"
     elif (fc.cloud_cover_mid >= 45.0 or (3000.0 <= top_m < 6000.0)) and fc.cloud_cover_low < 45.0 and top_m < 6000.0:
-        if rain_amt > 0.0:
+        if has_rain:
             cloud_hint = "Nghi mây As (tầng trung, mưa nhỏ/phùn)"
         elif fc.relative_humidity_700hPa >= 75.0:
             cloud_hint = "Nghi mây As (tầng trung ~3–6km)"
@@ -405,7 +429,7 @@ def classify_cloud_and_convection(
     else:
         cloud_hint = "Mây hỗn hợp nhiều tầng"
 
-    return cloud_hint, conv_alert
+    return _strip_st_when_dry(cloud_hint, has_rain), conv_alert
 
 
 def _climate_zone_by_lat(lat: float) -> str:
@@ -780,7 +804,11 @@ def _build_pattern_evolution(forecasts: List[HourlyForecast], lat: float) -> str
                 detail_parts.append(f"áp biến đổi {step_dp:+.1f} hPa/ngày")
 
         extras: List[str] = []
-        wet_list = [max(r["cold_surge_wet"], r.get("drizzle_hits", 0)) for r in grp if max(r["cold_surge_wet"], r.get("drizzle_hits", 0)) >= 2]
+        wet_list = [
+            max(r["cold_surge_wet"], r.get("drizzle_hits", 0))
+            for r in grp
+            if max(r["cold_surge_wet"], r.get("drizzle_hits", 0)) >= 2
+        ]
         if wet_list and "lệch Đông" not in main_sys:
             wet_txt = f"{wet_list[0]}" if len(wet_list) == 1 else f"{min(wet_list)}–{max(wet_list)}"
             extras.append(f"đới gió ĐB ẩm gây mây thấp/mưa phùn ({wet_txt} mốc)")
@@ -853,11 +881,12 @@ def _summarize_weather_slice(slice_forecasts: List[HourlyForecast], lat: float |
     for fc in slice_forecasts:
         dt = parse_local_dt(fc.forecast_time)
         rain_val = max(fc.precipitation, fc.rain, fc.showers)
+        has_rain = rain_val > 0.0
         vis_km = fc.visibility_m / 1000.0
         is_dz = getattr(fc, "drizzle_risk", False) or detect_drizzle_condition(fc, lat)[0]
 
         if fc.cloud_type_hint:
-            cloud_hints.append(fc.cloud_type_hint)
+            cloud_hints.append(_strip_st_when_dry(fc.cloud_type_hint, has_rain))
         if fc.convection_alert and fc.convection_alert != "Ít đối lưu":
             conv_alerts.append(f"{dt.strftime('%d/%m %H:%M')} ({fc.convection_alert})")
 
@@ -1178,8 +1207,12 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
         temp_val = _extract_series_with_fallback(temp_series, i, default=25.0)
         dew_val = _extract_series_with_fallback(dew_series, i, default=min(temp_val - 2.0, 20.0))
         rh2_val = clamp(_extract_series_with_fallback(rh2_series, i, default=75.0))
-        rh850_val = clamp(_extract_series_with_fallback(rh850_series, i, fallback_series=rh2_series, scale=0.88, default=rh2_val * 0.88))
-        rh700_val = clamp(_extract_series_with_fallback(rh700_series, i, fallback_series=rh2_series, scale=0.72, default=rh2_val * 0.72))
+        rh850_val = clamp(
+            _extract_series_with_fallback(rh850_series, i, fallback_series=rh2_series, scale=0.88, default=rh2_val * 0.88)
+        )
+        rh700_val = clamp(
+            _extract_series_with_fallback(rh700_series, i, fallback_series=rh2_series, scale=0.72, default=rh2_val * 0.72)
+        )
         w700_val = _extract_series_with_fallback(w700_series, i, default=0.0)
 
         cloud_total = clamp(_extract_series_with_fallback(cloud_total_series, i, default=0.0))
@@ -1189,7 +1222,6 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
         cape_val = max(0.0, _extract_series_with_fallback(cape_series, i, default=0.0))
         w_code = safe_int(wcode_series[i] if i < len(wcode_series) else 0)
 
-        # Công thức Espy chuẩn cho chênh lệch nhiệt độ - điểm sương: (T - Td) / 2.5 * 1000 (ft)
         spread = max(0.1, temp_val - dew_val)
         espy_ft = (spread / 2.5) * 1000.0
         low_cloud_factor = 1.0 - 0.28 * smooth_weight(cloud_low, 40.0, 95.0)
@@ -1238,9 +1270,15 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
             mid_lift_ft = 4200.0 * smooth_weight(cloud_mid, 50.0, 90.0) if (cloud_low >= 35.0 and rh700_val >= 65.0) else 0.0
             high_lift_ft = 8000.0 * smooth_weight(cloud_high, 55.0, 92.0) if (cloud_low >= 35.0 or cloud_mid >= 45.0) else 0.0
             conv_dyn_w = smooth_weight(-w700_val, 0.03, 0.22) * smooth_weight(rh700_val, 55.0, 82.0)
-            # Đỉnh mây đối lưu gắn với cả CAPE và mức độ nâng/ẩm tầng 700hPa để tránh đẩy trần quá cao khi khô/nghịch nhiệt
             conv_lift_ft = 11000.0 * smooth_weight(cape_val, 550.0, 2200.0) * (0.25 + 0.75 * conv_dyn_w)
-            thickness = (1800.0 + cloud_total * 22.0 + min(cape_val, 1500.0) * 0.45 + mid_lift_ft + high_lift_ft + conv_lift_ft) * convective_boost
+            thickness = (
+                1800.0
+                + cloud_total * 22.0
+                + min(cape_val, 1500.0) * 0.45
+                + mid_lift_ft
+                + high_lift_ft
+                + conv_lift_ft
+            ) * convective_boost
             cloud_top_ft = round(clamp(cloud_base_ft + max(1500.0, thickness), 1500.0, 42000.0), 0)
 
         forecasts.append(
@@ -1249,7 +1287,9 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
                 temperature_2m=temp_val,
                 relative_humidity_2m=rh2_val,
                 dew_point_2m=dew_val,
-                precipitation_probability_model=clamp(_extract_series_with_fallback(hourly.get("precipitation_probability", [0.0] * n_len), i, default=0.0)),
+                precipitation_probability_model=clamp(
+                    _extract_series_with_fallback(hourly.get("precipitation_probability", [0.0] * n_len), i, default=0.0)
+                ),
                 precipitation=max(0.0, _extract_series_with_fallback(hourly.get("precipitation", [0.0] * n_len), i, default=0.0)),
                 rain=max(0.0, _extract_series_with_fallback(hourly.get("rain", [0.0] * n_len), i, default=0.0)),
                 showers=max(0.0, _extract_series_with_fallback(hourly.get("showers", [0.0] * n_len), i, default=0.0)),
@@ -1288,7 +1328,6 @@ def calibrate_visibility_and_wind(
     is_nom_season = terrain in ("valley_basin", "delta") and (2 <= month <= 4)
     is_dry_season = month in (11, 12, 1)
 
-    # Giảm nhiễu gió đêm/sáng sớm lớp biên ổn định khi không có dông/gió giật mạnh
     evening_in = (1.0 - smooth_weight(hour, 19.0, 22.0)) if hour >= 19 else 0.0
     morning_out = (1.0 - smooth_weight(hour, 5.0, 8.0)) if hour <= 8 else 0.0
     night_w = max(evening_in, morning_out)
@@ -1386,6 +1425,7 @@ def process_forecast_models(
         )
 
         rain_amount = max(fc.precipitation, fc.rain, fc.showers)
+        has_rain = rain_amount > 0.0
         amount_score = clamp(100.0 * (1.0 - math.exp(-rain_amount / 2.0)))
         model_pop = fc.precipitation_probability_model * seasonal_pop_boost
         fc.model_rain_score = clamp(0.65 * model_pop + 0.35 * amount_score)
@@ -1479,12 +1519,14 @@ def process_forecast_models(
             thunder_prob = max(thunder_prob, 35.0)
         thunder_prob = round(clamp(thunder_prob), 1)
 
-        is_drizzle, drizzle_note = detect_drizzle_condition(fc, lat=lat)
+        is_drizzle_raw, drizzle_note = detect_drizzle_condition(fc, lat=lat)
+        is_drizzle = is_drizzle_raw and has_rain
         fc.drizzle_risk = is_drizzle
 
-        fc.cloud_type_hint, fc.convection_alert = classify_cloud_and_convection(
+        raw_cloud_hint, fc.convection_alert = classify_cloud_and_convection(
             fc, thunder_prob=thunder_prob, lat=lat
         )
+        fc.cloud_type_hint = _strip_st_when_dry(raw_cloud_hint, has_rain)
         fc.thunder_probability = thunder_prob
 
         if rain_amount < 0.1:
@@ -1555,13 +1597,13 @@ def _score_trough_at_point(
         _, v_n = _wind_meridional_u_v(prev_fc.wind_speed_10m, prev_fc.wind_direction_10m)
         _, v_s = _wind_meridional_u_v(next_fc.wind_speed_10m, next_fc.wind_direction_10m)
         meridional_conv = v_s - v_n
-        if meridional_conv > 0.5:
-            conv_score += clamp(meridional_conv * 8.0, 0.0, 35.0)
+        if meridional_conv > 0.35:
+            conv_score += clamp(meridional_conv * 9.0, 0.0, 35.0)
         n_has_north = (315.0 <= prev_fc.wind_direction_10m or prev_fc.wind_direction_10m <= 65.0)
         s_has_south_or_se = (95.0 <= next_fc.wind_direction_10m <= 255.0)
         cur_not_pure_ne = not (335.0 <= fc.wind_direction_10m or fc.wind_direction_10m <= 45.0)
         if n_has_north and s_has_south_or_se and cur_not_pure_ne:
-            conv_score += 20.0
+            conv_score += 22.0
             wind_shift_note = f"đổi gió {prev_fc.wind_direction_10m:.0f}°->{fc.wind_direction_10m:.0f}°->{next_fc.wind_direction_10m:.0f}°"
 
     lift_w = smooth_weight(-fc.vertical_velocity_700hPa, 0.02, 0.18)
@@ -1596,6 +1638,65 @@ def _score_trough_at_point(
     }
 
 
+def _select_coherent_trough_band(
+    valid_profiles: List[Dict[str, Any]],
+    score_threshold: float,
+    lat_step: float,
+) -> tuple[List[Dict[str, Any]], float | None, str]:
+    """Lọc vùng rãnh áp thấp liền mạch quanh đỉnh điểm để tránh nhiễu rải rác làm dãn dải sai."""
+    if not valid_profiles:
+        return [], None, "Không có dữ liệu"
+
+    peak_item = max(valid_profiles, key=lambda item: item["score"])
+    peak_idx = valid_profiles.index(peak_item)
+
+    if peak_item["score"] < score_threshold and peak_item["score"] < 32.0:
+        return [], None, "Thấp"
+
+    min_keep = max(32.0, score_threshold - 6.0)
+    max_gap_lat = max(2.6, abs(float(lat_step)) * 1.35)
+
+    cluster: List[Dict[str, Any]] = [peak_item]
+
+    # Mở rộng lên phía bắc (chỉ số giảm dần nếu lat_start > lat_end, hoặc tăng dần nếu lat_start < lat_end)
+    step_dir = -1 if len(valid_profiles) > 1 and valid_profiles[0]["lat"] > valid_profiles[-1]["lat"] else 1
+    north_idx = peak_idx + step_dir
+    while 0 <= north_idx < len(valid_profiles):
+        cand = valid_profiles[north_idx]
+        ref = cluster[-1]
+        if abs(cand["lat"] - ref["lat"]) <= max_gap_lat and cand["score"] >= min_keep:
+            cluster.append(cand)
+            north_idx += step_dir
+        else:
+            break
+
+    south_idx = peak_idx - step_dir
+    while 0 <= south_idx < len(valid_profiles):
+        cand = valid_profiles[south_idx]
+        ref = cluster[0]
+        if abs(ref["lat"] - cand["lat"]) <= max_gap_lat and cand["score"] >= min_keep:
+            cluster.insert(0, cand)
+            south_idx -= step_dir
+        else:
+            break
+
+    weight_sum = sum(max(0.1, item["score"] - 20.0) for item in cluster)
+    axis_lat = round(
+        sum(item["lat"] * max(0.1, item["score"] - 20.0) for item in cluster) / weight_sum,
+        2,
+    )
+
+    peak_sc = peak_item["score"]
+    if peak_sc >= 65.0 and len(cluster) >= 2:
+        conf = "Cao"
+    elif peak_sc >= score_threshold:
+        conf = "Trung bình"
+    else:
+        conf = "Thấp (tín hiệu yếu/rìa)"
+
+    return cluster, axis_lat, conf
+
+
 def scan_trough_latitude_band(
     lon: float = 105.8,
     lat_start: float = 28.0,
@@ -1623,6 +1724,8 @@ def scan_trough_latitude_band(
             "lat_band": None,
             "lat_band_text": "Không xác định được dải vĩ độ rãnh áp thấp",
             "peak_lat": None,
+            "axis_lat": None,
+            "confidence": "Không có",
             "profiles": [],
         }
 
@@ -1672,30 +1775,30 @@ def scan_trough_latitude_band(
             "lat_band": None,
             "lat_band_text": "Không có dữ liệu tại các điểm tọa độ quét",
             "peak_lat": None,
+            "axis_lat": None,
+            "confidence": "Không có",
             "profiles": profiles,
         }
 
     peak_item = max(valid_profiles, key=lambda item: item["score"])
-    active_items = [p for p in valid_profiles if p["score"] >= score_threshold]
-
-    if not active_items and peak_item["score"] >= 30.0:
-        peak_idx = valid_profiles.index(peak_item)
-        lo = max(0, peak_idx - 1)
-        hi = min(len(valid_profiles), peak_idx + 2)
-        active_items = [p for p in valid_profiles[lo:hi] if p["score"] >= 28.0]
+    active_items, axis_lat, confidence = _select_coherent_trough_band(
+        valid_profiles=valid_profiles,
+        score_threshold=score_threshold,
+        lat_step=lat_step,
+    )
 
     if active_items:
         active_lats = [p["lat"] for p in active_items]
         lat_high = max(active_lats)
         lat_low = min(active_lats)
         if abs(lat_high - lat_low) < 1e-6:
-            band_txt = f"~{lat_high:.1f}°N (tại kinh tuyến {lon:.1f}°E)"
+            band_txt = f"~{lat_high:.1f}°N (trục ước lượng ~{axis_lat:.1f}°N, kinh tuyến {lon:.1f}°E)"
         else:
-            band_txt = f"{lat_low:.1f}°N – {lat_high:.1f}°N (tại kinh tuyến {lon:.1f}°E)"
+            band_txt = f"{lat_low:.1f}°N – {lat_high:.1f}°N (trục ~{axis_lat:.1f}°N, kinh tuyến {lon:.1f}°E)"
         lat_band: tuple[float, float] | None = (lat_high, lat_low)
     else:
         lat_band = None
-        band_txt = f"Không phát hiện dải rãnh áp thấp rõ rệt dọc kinh tuyến {lon:.1f}°E"
+        band_txt = f"Không phát hiện vùng rãnh áp thấp rõ rệt dọc kinh tuyến {lon:.1f}°E (từ {min(lats):.1f}°N đến {max(lats):.1f}°N)"
 
     return {
         "lon": lon,
@@ -1703,16 +1806,21 @@ def scan_trough_latitude_band(
         "lat_band": lat_band,
         "lat_band_text": band_txt,
         "peak_lat": peak_item["lat"] if active_items else None,
+        "axis_lat": axis_lat,
+        "confidence": confidence,
         "peak_score": peak_item["score"],
         "profiles": profiles,
     }
 
 
 def format_trough_latitude_summary(scan_result: Dict[str, Any]) -> str:
-    header = f"Ước lượng dải rãnh áp thấp: <b>{html.escape(str(scan_result.get('lat_band_text', '')))}</b>"
+    header = f"Ước lượng khu vực rãnh áp thấp: <b>{html.escape(str(scan_result.get('lat_band_text', '')))}</b>"
     f_time = scan_result.get("forecast_time")
     if f_time:
         header += f" (mốc {html.escape(str(f_time))})"
+    conf = scan_result.get("confidence")
+    if conf:
+        header += f" • Độ tin cậy: <b>{html.escape(str(conf))}</b>"
 
     lines = [header]
     for p in scan_result.get("profiles", []):
@@ -1720,10 +1828,11 @@ def format_trough_latitude_summary(scan_result: Dict[str, Any]) -> str:
             lines.append(f"• {p['lat']:.1f}°N: không có dữ liệu")
             continue
         mark = " <-- vùng tín hiệu cao" if p["score"] >= 42.0 else ""
+        shift_txt = f", {p['wind_shift']}" if p.get("wind_shift") else ""
         lines.append(
             f"• {p['lat']:.1f}°N: điểm={p['score']:.1f}, P={p['pressure']:.1f} hPa "
             f"(trũng áp {p['pressure_anom']:+.2f} hPa), gió={p['wind_dir']:.0f}° {p['wind_speed']:.1f}, "
-            f"w700={p['w700']:+.3f}, RH850={p['rh850']:.0f}%{mark}"
+            f"w700={p['w700']:+.3f}, RH850={p['rh850']:.0f}%{shift_txt}{mark}"
         )
     return "\n".join(lines)
 
