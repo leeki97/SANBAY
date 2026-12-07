@@ -15,16 +15,42 @@ html, body, [class*="css"] {
 
 .main { background-color: #f8fafc; }
 
-.welcome-banner {
-    background: linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%);
+.intro-hero {
+    background: linear-gradient(120deg, #eff6ff 0%, #ffffff 70%);
     border: 1px solid #bfdbfe;
-    border-left: 5px solid #1d4ed8;
-    padding: 12px 18px;
-    border-radius: 6px;
-    margin-bottom: 12px;
+    border-left: 5px solid #1e3a8a;
+    padding: 16px 20px;
+    border-radius: 8px;
+    margin-bottom: 14px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+
+.intro-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #1e3a8a;
+    margin-bottom: 6px;
+}
+
+.intro-desc {
+    margin: 0 0 8px 0;
     font-size: 14px;
-    line-height: 1.55;
+    line-height: 1.6;
     color: #1e293b;
+}
+
+.intro-note {
+    font-size: 12.5px;
+    color: #475569;
+}
+
+.airport-picker-card {
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 12px 18px 8px 18px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
 }
 
 .summary-box {
