@@ -267,6 +267,36 @@ def _strip_st_when_dry(cloud_hint: str, has_rain: bool) -> str:
     return cleaned or "Nghi mây Sc thấp (không mưa)"
 
 
+def _dominant_cloud_layer(fc: HourlyForecast, base_m: float, top_m: float) -> str:
+    """Xác định tầng mây chi phối dựa trên % mây thấp/trung/cao kết hợp chân & đỉnh mây."""
+    low_pct = clamp(fc.cloud_cover_low)
+    mid_pct = clamp(fc.cloud_cover_mid)
+    high_pct = clamp(fc.cloud_cover_high)
+
+    # Trọng số tầng có xét độ cao chân/đỉnh mây thực tế
+    low_eff = low_pct * (1.20 if base_m <= 1500.0 else (1.05 if base_m <= 2500.0 else 0.80))
+    mid_eff = mid_pct * (1.15 if (2000.0 <= base_m <= 6500.0 or 3000.0 <= top_m <= 7500.0) else 0.90)
+    high_eff = high_pct * (1.15 if top_m >= 6000.0 else 0.85)
+
+    if low_pct >= 45.0 and low_eff >= mid_eff * 0.90 and low_eff >= high_eff * 0.95:
+        return "low"
+    if mid_pct >= 45.0 and mid_eff > low_eff and mid_eff >= high_eff * 0.95:
+        return "mid"
+    if high_pct >= 45.0 and high_eff > low_eff and high_eff > mid_eff:
+        return "high"
+
+    best_val = max(low_eff, mid_eff, high_eff)
+    if best_val < 15.0 and fc.cloud_cover < 15.0:
+        return "clear"
+    if best_val == low_eff and low_pct >= 20.0:
+        return "low"
+    if best_val == mid_eff and mid_pct >= 25.0:
+        return "mid"
+    if best_val == high_eff and high_pct >= 25.0:
+        return "high"
+    return "mixed"
+
+
 def classify_cloud_and_convection(
     fc: HourlyForecast,
     thunder_prob: float | None = None,
@@ -289,8 +319,13 @@ def classify_cloud_and_convection(
         month = 6
     is_cold_season = month in (11, 12, 1, 2)
 
+    low_pct = clamp(fc.cloud_cover_low)
+    mid_pct = clamp(fc.cloud_cover_mid)
+    high_pct = clamp(fc.cloud_cover_high)
+    dom_layer = _dominant_cloud_layer(fc, base_m, top_m)
+
     has_cufra_signal = (
-        fc.cloud_cover_low >= 25.0
+        low_pct >= 25.0
         and (
             base_m <= 450.0
             or fc.wind_speed_10m >= 4.0
@@ -299,7 +334,7 @@ def classify_cloud_and_convection(
     )
 
     low_stratus_regime = (
-        fc.cloud_cover_low >= 45.0
+        low_pct >= 45.0
         and fc.cape < (450.0 if is_cold_season else 300.0)
         and fc.weather_code not in (95, 96, 99)
     )
@@ -307,8 +342,8 @@ def classify_cloud_and_convection(
     has_convective_cloud = (
         fc.weather_code in (95, 96, 99)
         or fc.cloud_cover >= 25.0
-        or fc.cloud_cover_low >= 15.0
-        or fc.cloud_cover_mid >= 25.0
+        or low_pct >= 15.0
+        or mid_pct >= 25.0
     )
 
     is_cb = has_convective_cloud and (
@@ -339,7 +374,7 @@ def classify_cloud_and_convection(
                 fc.cape >= (500.0 if is_cold_season else 320.0)
                 and lift >= 0.10
                 and 300.0 <= base_m <= 1600.0
-                and fc.cloud_cover_low >= 40.0
+                and low_pct >= 40.0
                 and fc.relative_humidity_850hPa >= 70.0
             )
             or (
@@ -351,7 +386,7 @@ def classify_cloud_and_convection(
     )
 
     has_mid_cloud = (
-        fc.cloud_cover_mid >= 35.0
+        mid_pct >= 35.0
         or fc.relative_humidity_700hPa >= 75.0
         or (3000.0 <= top_m <= 7500.0 and (is_cb or is_cu_con))
     )
@@ -376,87 +411,106 @@ def classify_cloud_and_convection(
     else:
         conv_alert = "Ít đối lưu"
 
+    pct_tag = f" [Thấp {low_pct:.0f}% / Trung {mid_pct:.0f}% / Cao {high_pct:.0f}%]"
+
     if high_thunder_certain:
         if is_cb or t_prob >= 80.0:
             if has_mid_cloud:
-                cloud_hint = f"Tổ hợp mây Cb + Cu con + tầng trung ({mid_label}) (dông mức cao)"
+                cloud_hint = f"Tổ hợp mây Cb + Cu con + tầng trung ({mid_label}) (dông mức cao){pct_tag}"
             else:
-                cloud_hint = "Tổ hợp mây Cb + Cu con phát triển (dông mức cao)"
+                cloud_hint = f"Tổ hợp mây Cb + Cu con phát triển (dông mức cao){pct_tag}"
         else:
             if has_mid_cloud:
-                cloud_hint = f"Tổ hợp mây Cu con + tầng trung ({mid_label}) (nguy cơ dông)"
+                cloud_hint = f"Tổ hợp mây Cu con + tầng trung ({mid_label}) (nguy cơ dông){pct_tag}"
             else:
-                cloud_hint = "Tổ hợp mây Cu con phát triển (nguy cơ dông)"
+                cloud_hint = f"Tổ hợp mây Cu con phát triển (nguy cơ dông){pct_tag}"
     elif not has_rain and vis_km < 1.0 and is_fog_or_mist:
         if has_cufra_signal:
-            cloud_hint = "Sương mù (FG) kèm mây Cufra thấp (không mưa)"
+            cloud_hint = f"Sương mù (FG) kèm mây Cufra thấp (không mưa){pct_tag}"
         else:
-            cloud_hint = "Sương mù (FG) / mù dày sát mặt đất (không mưa)"
-    elif not has_rain and vis_km < 6.0 and (is_fog_or_mist or base_m <= 250.0):
+            cloud_hint = f"Sương mù (FG) / mù dày sát mặt đất (không mưa){pct_tag}"
+    elif not has_rain and vis_km < 6.0 and (is_fog_or_mist or (base_m <= 250.0 and low_pct >= 25.0)):
         if has_cufra_signal:
-            cloud_hint = "Mù ẩm (BR) kèm mây Cufra / Sc thấp (không mưa)"
+            cloud_hint = f"Mù ẩm (BR) kèm mây Cufra / Sc thấp (không mưa){pct_tag}"
         else:
-            cloud_hint = "Mù ẩm (BR) / mây Sc thấp (không mưa)"
-    elif fc.cloud_cover < 15.0 and fc.cloud_cover_low < 15.0 and fc.cloud_cover_mid < 15.0 and fc.cloud_cover_high < 20.0:
-        cloud_hint = "Ít mây / quang mây"
+            cloud_hint = f"Mù ẩm (BR) / mây Sc thấp (không mưa){pct_tag}"
+    elif dom_layer == "clear" or (fc.cloud_cover < 15.0 and low_pct < 15.0 and mid_pct < 15.0 and high_pct < 20.0):
+        cloud_hint = f"Ít mây / quang mây{pct_tag}"
     elif is_cb:
-        cloud_hint = f"Nghi mây Cb + mây trung ({mid_label})" if has_mid_cloud else "Nghi mây Cb (đối lưu sâu, thường kèm dông)"
+        cloud_hint = (
+            f"Nghi mây Cb + mây trung ({mid_label}){pct_tag}"
+            if has_mid_cloud
+            else f"Nghi mây Cb (đối lưu sâu, thường kèm dông){pct_tag}"
+        )
     elif is_cu_con:
-        cloud_hint = f"Nghi mây Cu con + mây trung ({mid_label})" if has_mid_cloud else "Nghi mây Cu con (phát triển đối lưu, thường kèm dông)"
+        cloud_hint = (
+            f"Nghi mây Cu con + mây trung ({mid_label}){pct_tag}"
+            if has_mid_cloud
+            else f"Nghi mây Cu con (phát triển đối lưu, thường kèm dông){pct_tag}"
+        )
     elif has_rain and (
-        (base_m <= 140.0 and fc.cloud_cover_low >= 60.0 and fc.cloud_cover >= 75.0 and fc.relative_humidity_2m >= 88.0 and spread <= 2.0)
-        or (base_m <= 140.0 and fc.cloud_cover_low >= 70.0 and fc.relative_humidity_2m >= 90.0 and spread <= 1.6 and fc.visibility_m <= 4000.0)
+        (base_m <= 140.0 and low_pct >= 60.0 and fc.cloud_cover >= 75.0 and fc.relative_humidity_2m >= 88.0 and spread <= 2.0)
+        or (base_m <= 140.0 and low_pct >= 70.0 and fc.relative_humidity_2m >= 90.0 and spread <= 1.6 and fc.visibility_m <= 4000.0)
     ):
         if is_drizzle:
-            cloud_hint = "Nghi mây St mưa/phùn (chân mây thấp ~50–140m)"
+            cloud_hint = f"Nghi mây St mưa/phùn (chân mây thấp ~50–140m){pct_tag}"
         else:
-            cloud_hint = "Nghi mây St mưa (chân mây thấp ~50–140m)"
-    elif not has_rain and base_m <= 140.0 and fc.cloud_cover_low >= 60.0:
+            cloud_hint = f"Nghi mây St mưa (chân mây thấp ~50–140m){pct_tag}"
+    elif not has_rain and base_m <= 140.0 and low_pct >= 60.0:
         cloud_hint = (
-            "Nghi mây Cufra / Sc thấp (chân mây thấp ~50–140m, không mưa)"
+            f"Nghi mây Cufra / Sc thấp (chân mây thấp ~50–140m, không mưa){pct_tag}"
             if has_cufra_signal
-            else "Nghi mây Sc thấp / mù ẩm (chân mây thấp ~50–140m, không mưa)"
+            else f"Nghi mây Sc thấp / mù ẩm (chân mây thấp ~50–140m, không mưa){pct_tag}"
         )
-    elif has_rain and ((base_m <= 250.0 and fc.cloud_cover_low >= 35.0) or (base_m < 320.0 and fc.cloud_cover_low >= 50.0)):
+    elif has_rain and ((base_m <= 250.0 and low_pct >= 35.0) or (base_m < 320.0 and low_pct >= 50.0)):
         if is_drizzle:
-            cloud_hint = "Nghi mây St / Cufra thấp (có thể kèm mưa phùn nhẹ)"
+            cloud_hint = f"Nghi mây St / Cufra thấp (có thể kèm mưa phùn nhẹ){pct_tag}"
         else:
-            cloud_hint = "Nghi mây Cufra / St thấp (ảnh hưởng hạ cánh)"
-    elif not has_rain and base_m < 320.0 and fc.cloud_cover_low >= 35.0:
-        cloud_hint = "Nghi mây Cufra / Sc thấp (ảnh hưởng hạ cánh, không mưa)"
-    elif 300.0 <= base_m <= 850.0 and fc.cloud_cover_low >= 45.0:
+            cloud_hint = f"Nghi mây Cufra / St thấp (ảnh hưởng hạ cánh){pct_tag}"
+    elif not has_rain and base_m < 320.0 and low_pct >= 35.0:
+        cloud_hint = f"Nghi mây Cufra / Sc thấp (ảnh hưởng hạ cánh, không mưa){pct_tag}"
+    elif dom_layer == "low" and 300.0 <= base_m <= 850.0 and low_pct >= 45.0:
         if fc.cape >= (420.0 if is_cold_season else 260.0) and lift >= 0.08:
-            cloud_hint = "Nghi mây Cu con (chân thấp, có thể kèm dông)"
+            cloud_hint = f"Nghi mây Cu con (chân thấp, có thể kèm dông){pct_tag}"
         elif has_rain and (is_drizzle or (fc.relative_humidity_2m >= 86.0 and spread <= 2.2)):
-            cloud_hint = "Nghi mây St / Sc thấp (ẩm cao, có thể mưa phùn)"
-        elif has_rain and (is_cold_season or fc.cloud_cover_low >= 70.0):
-            cloud_hint = "Nghi mây Sc / St (tầng thấp, che phủ dày)"
-        elif is_cold_season or fc.cloud_cover_low >= 70.0:
+            cloud_hint = f"Nghi mây St / Sc thấp (ẩm cao, có thể mưa phùn){pct_tag}"
+        elif has_rain and (is_cold_season or low_pct >= 70.0):
+            cloud_hint = f"Nghi mây Sc / St (tầng thấp, che phủ dày){pct_tag}"
+        elif is_cold_season or low_pct >= 70.0:
             cloud_hint = (
-                "Nghi mây Cufra / Sc thấp (không mưa)"
+                f"Nghi mây Cufra / Sc thấp (không mưa){pct_tag}"
                 if has_cufra_signal
-                else "Nghi mây Sc (tầng thấp, che phủ dày, không mưa)"
+                else f"Nghi mây Sc (tầng thấp, che phủ dày, không mưa){pct_tag}"
             )
         else:
-            cloud_hint = "Nghi mây Cu / Cufra (chân thấp)"
-    elif base_m < 2500.0 and fc.cloud_cover_low >= 40.0 and rain_amt >= 0.5 and (fc.cloud_cover_mid >= 50.0 or top_m >= 5000.0):
-        cloud_hint = "Nghi mây Ns (mây dày, mưa kéo dài)"
-    elif 300.0 <= base_m < 2500.0 and fc.cloud_cover_low >= 40.0 and top_m < 6200.0 and rain_amt < 0.2:
+            cloud_hint = f"Nghi mây Cu / Cufra (chân thấp){pct_tag}"
+    elif dom_layer == "low" and base_m < 2500.0 and low_pct >= 40.0 and rain_amt >= 0.5 and (mid_pct >= 50.0 or top_m >= 5000.0):
+        cloud_hint = f"Nghi mây Ns (mây dày, mưa kéo dài){pct_tag}"
+    elif dom_layer == "low" and 300.0 <= base_m < 2500.0 and low_pct >= 40.0 and top_m < 6200.0 and rain_amt < 0.2:
         if has_rain and is_drizzle:
-            cloud_hint = "Nghi mây St / Sc thấp (ẩm cao, có thể mưa phùn rải rác)"
+            cloud_hint = f"Nghi mây St / Sc thấp (ẩm cao, có thể mưa phùn rải rác){pct_tag}"
         else:
-            cloud_hint = "Nghi mây Sc (tầng thấp, ít/không mưa)"
-    elif fc.cloud_cover_high >= 45.0 and top_m >= 6000.0 and fc.cloud_cover_low < 35.0:
-        cloud_hint = "Nghi mây cao (Ci / Cs / Cc)"
-    elif (fc.cloud_cover_mid >= 45.0 or (3000.0 <= top_m < 6000.0)) and fc.cloud_cover_low < 45.0 and top_m < 6000.0:
+            cloud_hint = f"Nghi mây Sc (tầng thấp, ít/không mưa){pct_tag}"
+    elif dom_layer == "high" and high_pct >= 45.0 and top_m >= 6000.0 and low_pct < 35.0:
+        cloud_hint = f"Nghi mây cao (Ci / Cs / Cc){pct_tag}"
+    elif dom_layer == "mid" and (mid_pct >= 45.0 or (3000.0 <= top_m < 6000.0)) and low_pct < 45.0 and top_m < 6000.0:
         if has_rain:
-            cloud_hint = "Nghi mây As (tầng trung, mưa nhỏ/phùn)"
+            cloud_hint = f"Nghi mây As (tầng trung, mưa nhỏ/phùn){pct_tag}"
         elif fc.relative_humidity_700hPa >= 75.0:
-            cloud_hint = "Nghi mây As (tầng trung ~3–6km)"
+            cloud_hint = f"Nghi mây As (tầng trung ~3–6km){pct_tag}"
         else:
-            cloud_hint = "Nghi mây Ac (tầng trung, ít khả năng mưa)"
+            cloud_hint = f"Nghi mây Ac (tầng trung, ít khả năng mưa){pct_tag}"
+    elif high_pct >= 45.0 and top_m >= 6000.0 and low_pct < 35.0:
+        cloud_hint = f"Nghi mây cao (Ci / Cs / Cc){pct_tag}"
+    elif (mid_pct >= 45.0 or (3000.0 <= top_m < 6000.0)) and low_pct < 45.0 and top_m < 6000.0:
+        if has_rain:
+            cloud_hint = f"Nghi mây As (tầng trung, mưa nhỏ/phùn){pct_tag}"
+        elif fc.relative_humidity_700hPa >= 75.0:
+            cloud_hint = f"Nghi mây As (tầng trung ~3–6km){pct_tag}"
+        else:
+            cloud_hint = f"Nghi mây Ac (tầng trung, ít khả năng mưa){pct_tag}"
     else:
-        cloud_hint = "Mây hỗn hợp nhiều tầng"
+        cloud_hint = f"Mây hỗn hợp nhiều tầng{pct_tag}"
 
     return _strip_st_when_dry(cloud_hint, has_rain), conv_alert
 
