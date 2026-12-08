@@ -68,12 +68,12 @@ if st.session_state["page_section"] == "intro":
         st.markdown(
             """
             <div class="hero-card">
-                <div class="hero-badge">✈️ HỆ THỐNG KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM • v4.41.0</div>
+                <div class="hero-badge">✈️ HỆ THỐNG DỰ BÁO KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM • v4.41.0</div>
                 <div class="hero-heading">Chào mừng đến với Nền tảng Dự báo Thời tiết Sân bay</div>
                 <p class="hero-subtext">
                     Cung cấp bản tin dự báo chi tiết từng giờ về mưa, dông đối lưu, tầm nhìn,
                     trần mây và gió bề mặt phục vụ khai thác bay tại các cảng hàng không
-                    trên toàn quốc.
+                    trên toàn quốC, kèm theo tài liệu Khí tượng Hàng Không phục vụ dự báo viên và phi công ôn tập lý thuyết Hàng Không.
                 </p>
                 <div class="hero-prompt">🎯 Bạn muốn dự báo cho sân bay nào?</div>
             </div>
