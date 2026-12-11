@@ -902,7 +902,7 @@ def _build_pattern_evolution(forecasts: List[HourlyForecast], lat: float) -> str
         e_list = [r["e_hits"] for r in grp if r["e_hits"] >= 2]
         if e_list and "Nhiễu động" not in main_sys:
             e_txt = f"{e_list[0]}" if len(e_list) == 1 else f"{min(e_list)}–{max(e_list)}"
-            extras.append(f"kết hợp nhiễu động đới gió Đông ({e_txt} mốc ẩm/mưa)")
+            extras.append(f"kết hợp nhiễu động đới gió Đông ({e_txt} mốc ẩm/nâng/mưa)")
 
         strong_list = [r["strong_hits"] for r in grp if r["strong_hits"] >= 2]
         if strong_list and "Mưa lớn" not in main_sys:
@@ -1513,7 +1513,8 @@ def process_forecast_models(
         rain_amount = max(fc.precipitation, fc.rain, fc.showers)
         has_rain = rain_amount > 0.0
         amount_score = clamp(100.0 * (1.0 - math.exp(-rain_amount / 2.0)))
-        model_pop = fc.precipitation_probability_model * seasonal_pop_boost
+        model_pop_raw = clamp(fc.precipitation_probability_model)
+        model_pop = clamp(model_pop_raw * seasonal_pop_boost)
         fc.model_rain_score = clamp(0.65 * model_pop + 0.35 * amount_score)
 
         cape_score = normalize(fc.cape, 100.0, 2200.0)
@@ -1522,30 +1523,17 @@ def process_forecast_models(
             1.20 if month in (5, 6, 7, 8, 9) else (0.60 if month in (11, 12, 1, 2) else 0.90)
         )
         fc.instability_score = clamp(cape_score * daytime_factor * seasonal_factor)
-        fc.lifting_score = clamp(max(0.0, -fc.vertical_velocity_700hPa) * 100.0)
+        lift_up = max(0.0, -fc.vertical_velocity_700hPa)
+        fc.lifting_score = clamp(lift_up * 100.0)
 
         subcloud_wet = (
             0.55 * smooth_weight(fc.relative_humidity_850hPa, 55.0, 88.0)
             + 0.45 * (1.0 - smooth_weight(spread, 1.5, 6.5))
         )
-        conv_rain_contrib = 0.0022 * fc.instability_score * subcloud_wet
-
-        z = (
-            -4.35
-            + 0.027 * model_pop
-            + 0.016 * fc.moisture_score
-            + 0.009 * fc.cloud_score
-            + 0.010 * fc.model_rain_score
-            + conv_rain_contrib
-            + 0.0025 * fc.lifting_score
-            + 0.65 * min(rain_amount, 5.0)
-            - 0.065 * max(spread - 3.0, 0.0)
+        low_level_moist = (
+            0.55 * smooth_weight(fc.relative_humidity_2m, 84.0, 96.0)
+            + 0.45 * (1.0 - smooth_weight(spread, 0.4, 2.0))
         )
-        prob = sigmoid(z) * 100.0
-
-        thunder_weather_code = fc.weather_code in (95, 96, 99)
-        is_cold_season = month in (11, 12, 1, 2)
-        lift_up = max(0.0, -fc.vertical_velocity_700hPa)
         mid_moist_w = smooth_weight(fc.relative_humidity_700hPa, 55.0, 82.0)
         low_moist_w = smooth_weight(fc.relative_humidity_850hPa, 60.0, 86.0)
         lift_support_w = smooth_weight(lift_up, 0.03, 0.22)
@@ -1554,6 +1542,31 @@ def process_forecast_models(
             0.0,
             1.0,
         )
+
+        is_drizzle_raw, drizzle_note = detect_drizzle_condition(fc, lat=lat)
+        is_drizzle = is_drizzle_raw and rain_amount < 0.35
+        fc.drizzle_risk = is_drizzle
+
+        rain_amount_contrib = 0.72 * min(rain_amount, 5.0) + 0.14 * amount_score
+        conv_rain_contrib = 0.0026 * fc.instability_score * subcloud_wet + 0.22 * conv_trigger_w
+        drizzle_contrib = (0.85 * low_level_moist * smooth_weight(fc.cloud_cover_low, 40.0, 85.0)) if is_drizzle else 0.0
+
+        z = (
+            -4.20
+            + 0.028 * model_pop
+            + 0.015 * fc.moisture_score
+            + 0.009 * fc.cloud_score
+            + 0.010 * fc.model_rain_score
+            + conv_rain_contrib
+            + 0.0028 * fc.lifting_score
+            + rain_amount_contrib
+            + drizzle_contrib
+            - 0.060 * max(spread - 3.0, 0.0)
+        )
+        prob = sigmoid(z) * 100.0
+
+        thunder_weather_code = fc.weather_code in (95, 96, 99)
+        is_cold_season = month in (11, 12, 1, 2)
         effective_cape = fc.cape * (0.55 if is_cold_season else 1.0) * (0.35 + 0.65 * conv_trigger_w)
 
         has_conv_cloud_support = (
@@ -1605,10 +1618,6 @@ def process_forecast_models(
             thunder_prob = max(thunder_prob, 35.0)
         thunder_prob = round(clamp(thunder_prob), 1)
 
-        is_drizzle_raw, drizzle_note = detect_drizzle_condition(fc, lat=lat)
-        is_drizzle = is_drizzle_raw and has_rain
-        fc.drizzle_risk = is_drizzle
-
         raw_cloud_hint, fc.convection_alert = classify_cloud_and_convection(
             fc, thunder_prob=thunder_prob, lat=lat
         )
@@ -1616,23 +1625,31 @@ def process_forecast_models(
         fc.thunder_probability = thunder_prob
 
         if rain_amount < 0.1:
-            dry_air_cap = 22.0 + 33.0 * smooth_weight(fc.relative_humidity_850hPa, 50.0, 85.0)
-            low_cloud_cap = 18.0 + 42.0 * smooth_weight(fc.cloud_score, 20.0, 75.0)
-            dry_conv_factor = 0.55 + 0.45 * subcloud_wet
-            prob = min(prob, max(dry_air_cap, low_cloud_cap)) * dry_conv_factor
-            if rain_amount == 0.0:
-                if "Nghi mây Ac" in fc.cloud_type_hint:
-                    prob = min(prob, 15.0)
-                elif "Nghi mây cao" in fc.cloud_type_hint and fc.cloud_cover_low < 20.0:
-                    prob = min(prob, 10.0)
-                elif "Cb" in fc.cloud_type_hint or "Cu con" in fc.cloud_type_hint:
-                    conv_pop_cap = 20.0 + 35.0 * subcloud_wet
-                    prob = min(prob, conv_pop_cap)
+            dry_air_cap = 26.0 + 34.0 * smooth_weight(fc.relative_humidity_850hPa, 50.0, 85.0)
+            low_cloud_cap = 22.0 + 43.0 * smooth_weight(fc.cloud_score, 20.0, 75.0)
+            dry_conv_factor = 0.65 + 0.35 * subcloud_wet
+            cap_limit = max(dry_air_cap, low_cloud_cap)
+
+            if "Nghi mây Ac" in fc.cloud_type_hint:
+                cap_limit = min(cap_limit, 18.0)
+            elif "Nghi mây cao" in fc.cloud_type_hint and fc.cloud_cover_low < 20.0:
+                cap_limit = min(cap_limit, 12.0)
+            elif "Cb" in fc.cloud_type_hint or "Cu con" in fc.cloud_type_hint or thunder_prob >= 40.0:
+                conv_pop_cap = 28.0 + 42.0 * subcloud_wet
+                cap_limit = max(cap_limit, conv_pop_cap)
+            elif is_drizzle:
+                cap_limit = max(cap_limit, 38.0 + 22.0 * low_level_moist)
+
+            prob = min(prob, cap_limit * dry_conv_factor)
+
         if rain_amount >= 0.5 and model_pop >= 50:
             prob = max(prob, 55.0)
+        elif rain_amount >= 1.0:
+            prob = max(prob, 60.0)
 
         if is_drizzle:
-            prob = max(prob, 35.0)
+            drizzle_floor = 35.0 + 20.0 * low_level_moist
+            prob = max(prob, drizzle_floor)
 
         fc.pop_calibrated = round(clamp(prob), 1)
 
