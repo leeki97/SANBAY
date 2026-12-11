@@ -184,6 +184,7 @@ def render_rp5_horizontal_table(
 
     fmt_wind = ".1f" if wind_unit_text == "m/s" else ".0f"
     prev_day_str: str | None = None
+    past_cutoff = now_local.replace(minute=0, second=0, microsecond=0)
 
     for fc in forecasts:
         dt = parse_local_dt(fc.forecast_time)
@@ -191,7 +192,7 @@ def render_rp5_horizontal_table(
         sep_cls = " day-start-col" if (prev_day_str is not None and curr_day_str != prev_day_str) else ""
         prev_day_str = curr_day_str
 
-        is_past = dt < (now_local.replace(minute=0, second=0, microsecond=0))
+        is_past = dt < past_cutoff
         past_cls = " past-hour-col" if is_past else ""
         cell_cls = f"{sep_cls}{past_cls}".strip()
 
@@ -225,7 +226,9 @@ def render_rp5_horizontal_table(
         rows_by_key["cloud_hint"].append(
             f'<td class="cloud-hint-cell {cell_cls}" style="background:{hint_bg}">{html.escape(fc.cloud_type_hint)}</td>'
         )
-        rows_by_key["pop"].append(f'<td class="{cell_cls}" style="background:{get_pop_bg(fc.pop_calibrated)}">{fc.pop_calibrated:.0f}%</td>')
+        rows_by_key["pop"].append(
+            f'<td class="{cell_cls}" style="background:{get_pop_bg(fc.pop_calibrated)}">{fc.pop_calibrated:.0f}%</td>'
+        )
         rows_by_key["thunder"].append(
             f'<td class="{cell_cls}" style="background:{get_pop_bg(fc.thunder_probability)}">{fc.thunder_probability:.0f}%</td>'
         )
@@ -235,7 +238,8 @@ def render_rp5_horizontal_table(
             else f'<td class="{cell_cls}" style="color:#94a3b8;">0.0</td>'
         )
         rows_by_key["temp"].append(
-            f'<td class="{cell_cls}" style="background:{get_temp_bg(fc.temperature_2m)};font-weight:600;">{format_temp_signed(fc.temperature_2m).replace("°C", "")}</td>'
+            f'<td class="{cell_cls}" style="background:{get_temp_bg(fc.temperature_2m)};font-weight:600;">'
+            f'{format_temp_signed(fc.temperature_2m).replace("°C", "")}</td>'
         )
         rows_by_key["dew"].append(f'<td class="{cell_cls}">{fc.dew_point_2m:.1f}</td>')
         rows_by_key["cloud_base"].append(
@@ -270,7 +274,6 @@ def render_rp5_horizontal_table(
             "cloud_low", "cloud_total", "wind", "gust", "vis_cal", "temp", "dew",
         ]
     else:
-        # Gọn mặc định: tập trung chỉ tiêu khai thác bay thiết yếu, vẫn giữ đủ hàng trong nhóm lọc
         active_keys = [
             "hour", "icon", "cloud_hint", "pop", "thunder", "rain",
             "temp", "dew", "cloud_base", "cloud_top", "wind", "gust", "rh", "vis_cal",
@@ -304,3 +307,174 @@ def render_rp5_horizontal_table(
         "</table>"
         "</div>"
     )
+
+
+def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render_nonce: str = "") -> None:
+    nonce_safe = html.escape(render_nonce)
+    js_code = (
+        "<script>"
+        "(function() {"
+        "try {"
+        "const parentDoc = window.parent.document;"
+        "const parentWin = window.parent;"
+        f"const nonce = '{nonce_safe}';"
+        "function bindAllContainers() {"
+        f"const els = parentDoc.querySelectorAll('.{container_class}');"
+        "els.forEach((el) => {"
+        "if (el.dataset.dragNonce === nonce && el.dataset.dragBound === '1') return;"
+        "el.dataset.dragNonce = nonce;"
+        "el.dataset.dragBound = '1';"
+        "el.style.cursor = 'grab';"
+        "let isDown = false, startX = 0, scrollLeft = 0, moved = false;"
+        "const onMouseDown = (e) => {"
+        "if (e.button !== 0) return;"
+        "isDown = true; moved = false;"
+        "el.style.cursor = 'grabbing'; el.style.userSelect = 'none';"
+        "startX = e.pageX - el.offsetLeft; scrollLeft = el.scrollLeft;"
+        "};"
+        "const onMouseMove = (e) => {"
+        "if (!isDown) return;"
+        "const x = e.pageX - el.offsetLeft;"
+        "if (Math.abs(x - startX) > 4) moved = true;"
+        "if (!moved) return;"
+        "e.preventDefault();"
+        "el.scrollLeft = scrollLeft - (x - startX) * 1.25;"
+        "};"
+        "const onMouseUp = () => {"
+        "if (!isDown) return; isDown = false;"
+        "el.style.cursor = 'grab'; el.style.removeProperty('user-select');"
+        "setTimeout(() => { moved = false; }, 0);"
+        "};"
+        "el.addEventListener('mousedown', onMouseDown);"
+        "el.addEventListener('mousemove', onMouseMove);"
+        "parentWin.addEventListener('mouseup', onMouseUp, { once: false });"
+        "});"
+        "}"
+        "bindAllContainers();"
+        "const observer = new MutationObserver(() => bindAllContainers());"
+        "observer.observe(parentDoc.body, { childList: true, subtree: true });"
+        "setTimeout(() => observer.disconnect(), 4000);"
+        "} catch (err) {}"
+        "})();"
+        "</script>"
+    )
+    components.html(js_code, height=0, width=0)
+
+
+def render_aviation_charts(forecasts: List[HourlyForecast], airport_name: str) -> None:
+    if not forecasts:
+        return
+
+    times = [parse_local_dt(fc.forecast_time) for fc in forecasts]
+    temps = [fc.temperature_2m for fc in forecasts]
+    dew_points = [fc.dew_point_2m for fc in forecasts]
+    vis_km = [round(fc.visibility_m / 1000.0, 2) for fc in forecasts]
+    rains = [max(fc.precipitation, fc.rain, fc.showers) for fc in forecasts]
+
+    shared_xaxis = dict(
+        title=None,
+        showspikes=True,
+        spikemode="across",
+        spikesnap="cursor",
+        tickformat="%H:%M<br>%d/%m",
+    )
+    bottom_legend = dict(
+        orientation="h",
+        yanchor="top",
+        y=-0.24,
+        xanchor="center",
+        x=0.5,
+        font=dict(size=12),
+    )
+    chart_config = {"displayModeBar": False, "responsive": True}
+
+    st.markdown(f"**1. Nhiệt độ & Điểm sương (°C)** — {airport_name}")
+    fig_temp = go.Figure()
+    fig_temp.add_trace(
+        go.Scatter(
+            x=times,
+            y=temps,
+            name="Nhiệt độ 2m (°C)",
+            line=dict(color="#dc2626", width=2.5),
+            mode="lines+markers",
+            marker=dict(size=4),
+        )
+    )
+    fig_temp.add_trace(
+        go.Scatter(
+            x=times,
+            y=dew_points,
+            name="Điểm sương (°C)",
+            line=dict(color="#0284c7", width=2, dash="dot"),
+        )
+    )
+    fig_temp.update_layout(
+        xaxis=shared_xaxis,
+        yaxis_title="°C",
+        hovermode="x unified",
+        dragmode=False,
+        height=290,
+        margin=dict(l=12, r=12, t=14, b=65),
+        legend=bottom_legend,
+    )
+    st.plotly_chart(fig_temp, use_container_width=True, config=chart_config)
+
+    st.markdown(f"**2. Tầm nhìn hiệu chỉnh (km)** — {airport_name}")
+    max_vis_y = max(14.0, max(vis_km) + 2.0)
+    fig_vis = go.Figure()
+    fig_vis.add_trace(
+        go.Scatter(
+            x=times,
+            y=vis_km,
+            name="Tầm nhìn hiệu chỉnh (km)",
+            fill="tozeroy",
+            fillcolor="rgba(5, 150, 105, 0.14)",
+            line=dict(color="#059669", width=2.5),
+        )
+    )
+    fig_vis.add_hline(
+        y=5.0,
+        line_dash="dash",
+        line_color="#d97706",
+        annotation_text="5.0 km",
+        annotation_position="top left",
+    )
+    fig_vis.add_hline(
+        y=1.5,
+        line_dash="dot",
+        line_color="#dc2626",
+        annotation_text="1.5 km",
+        annotation_position="bottom left",
+    )
+    fig_vis.update_layout(
+        xaxis=shared_xaxis,
+        yaxis=dict(title="km", range=[0, max_vis_y]),
+        hovermode="x unified",
+        dragmode=False,
+        height=290,
+        margin=dict(l=12, r=12, t=14, b=65),
+        legend=bottom_legend,
+    )
+    st.plotly_chart(fig_vis, use_container_width=True, config=chart_config)
+
+    st.markdown(f"**3. Lượng mưa (mm)** — {airport_name}")
+    fig_rain = go.Figure()
+    fig_rain.add_trace(
+        go.Bar(
+            x=times,
+            y=rains,
+            name="Lượng mưa (mm)",
+            marker_color="#2563eb",
+            opacity=0.85,
+        )
+    )
+    fig_rain.update_layout(
+        xaxis=shared_xaxis,
+        yaxis=dict(title="mm", rangemode="tozero"),
+        hovermode="x unified",
+        dragmode=False,
+        height=270,
+        margin=dict(l=12, r=12, t=14, b=65),
+        legend=bottom_legend,
+    )
+    st.plotly_chart(fig_rain, use_container_width=True, config=chart_config)
