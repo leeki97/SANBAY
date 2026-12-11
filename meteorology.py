@@ -7,7 +7,7 @@ import html
 import math
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Dict, List
 from zoneinfo import ZoneInfo
@@ -50,7 +50,7 @@ class HourlyForecast:
     wind_gusts_10m: float
     relative_humidity_850hPa: float
     relative_humidity_700hPa: float
-    vertical_velocity_700hPa: float
+    vertical_velocity_700hPa: float  # m/s, dương khi không khí đi lên
 
     estimated_cloud_base_ft: float = 0.0
     estimated_cloud_top_ft: float = 0.0
@@ -67,6 +67,28 @@ class HourlyForecast:
     rain_level: str = ""
     confidence_note: str = ""
     drizzle_risk: bool = False
+    wind_unit: str = "kmh"
+
+
+def _wind_in_kmh(speed: float, wind_unit: str) -> float:
+    # Loại sai số dấu chấm động khi đổi lại sang km/h tại các ngưỡng phân loại.
+    return round(speed * 3.6, 10) if wind_unit in ("ms", "m/s") else speed
+
+
+def _wind_from_kmh(speed: float, wind_unit: str) -> float:
+    return speed / 3.6 if wind_unit in ("ms", "m/s") else speed
+
+
+def convert_forecast_wind(fc: HourlyForecast, wind_unit: str) -> HourlyForecast:
+    """Đổi đơn vị gió 10 m để hiển thị hoặc lưu lịch sử."""
+    if fc.wind_unit == wind_unit:
+        return fc
+    return replace(
+        fc,
+        wind_speed_10m=_wind_from_kmh(_wind_in_kmh(fc.wind_speed_10m, fc.wind_unit), wind_unit),
+        wind_gusts_10m=_wind_from_kmh(_wind_in_kmh(fc.wind_gusts_10m, fc.wind_unit), wind_unit),
+        wind_unit=wind_unit,
+    )
 
 
 def safe_float(value: Any, default: float = 0.0) -> float:
@@ -230,7 +252,11 @@ def detect_drizzle_condition(fc: HourlyForecast, lat: float | None = None) -> tu
     is_north_central = lat is None or lat >= 17.5
     rh_threshold = 88.0 if is_north_central else 91.0
     spread_threshold = 1.6 if is_north_central else 1.1
-    moist_onshore_wind = (345.0 <= fc.wind_direction_10m or fc.wind_direction_10m <= 130.0) and fc.wind_speed_10m <= 28.0
+    wind_kmh = _wind_in_kmh(fc.wind_speed_10m, fc.wind_unit)
+    moist_onshore_wind = (
+        (345.0 <= fc.wind_direction_10m or fc.wind_direction_10m <= 130.0)
+        and wind_kmh <= 28.0
+    )
     low_stratus_deck = (
         fc.cloud_cover_low >= 60.0
         and (base_m <= 500.0 or base_m == 0.0)
@@ -306,7 +332,7 @@ def classify_cloud_and_convection(
     rain_amt = max(fc.precipitation, fc.rain, fc.showers)
     has_rain = rain_amt > 0.0
     spread = dewpoint_spread(fc.temperature_2m, fc.dew_point_2m)
-    lift = max(0.0, -fc.vertical_velocity_700hPa)
+    lift = max(0.0, fc.vertical_velocity_700hPa)
     t_prob = fc.thunder_probability if thunder_prob is None else thunder_prob
     is_drizzle, _ = detect_drizzle_condition(fc, lat)
     vis_km = fc.visibility_m / 1000.0
@@ -324,11 +350,12 @@ def classify_cloud_and_convection(
     dom_layer = _dominant_cloud_layer(fc, base_m, top_m)
 
     has_low_cloud_deck = low_pct >= 25.0 and base_m <= 850.0
+    wind_kmh = _wind_in_kmh(fc.wind_speed_10m, fc.wind_unit)
     has_cufra_signal = (
         low_pct >= 25.0
         and (
             base_m <= 450.0
-            or (fc.wind_speed_10m >= 4.0 and base_m <= 900.0)
+            or (wind_kmh >= 4.0 and base_m <= 900.0)
             or (0.04 <= lift <= 0.14 and fc.cape < 350.0 and base_m <= 900.0)
         )
     )
@@ -602,14 +629,14 @@ def _analyze_day_synoptic(slice_forecasts: List[HourlyForecast], lat: float) -> 
         for fc in slice_forecasts
         if (60.0 <= fc.wind_direction_10m <= 135.0)
         and fc.relative_humidity_850hPa >= 76.0
-        and (fc.vertical_velocity_700hPa <= -0.07 or max(fc.precipitation, fc.rain, fc.showers) >= 0.8)
+        and (fc.vertical_velocity_700hPa >= 0.07 or max(fc.precipitation, fc.rain, fc.showers) >= 0.8)
     )
 
     strong_hits = sum(
         1
         for fc in slice_forecasts
         if max(fc.precipitation, fc.rain, fc.showers) >= 2.5
-        and (fc.wind_gusts_10m >= 38.0 or fc.relative_humidity_850hPa >= 85.0)
+        and (_wind_in_kmh(fc.wind_gusts_10m, fc.wind_unit) >= 38.0 or fc.relative_humidity_850hPa >= 85.0)
     )
 
     itcz_hits = sum(
@@ -617,7 +644,7 @@ def _analyze_day_synoptic(slice_forecasts: List[HourlyForecast], lat: float) -> 
         for fc in slice_forecasts
         if fc.relative_humidity_850hPa >= 80.0
         and fc.relative_humidity_700hPa >= 70.0
-        and fc.vertical_velocity_700hPa <= -0.12
+        and fc.vertical_velocity_700hPa >= 0.12
         and (fc.cape >= 400.0 or max(fc.precipitation, fc.rain, fc.showers) >= 1.0)
     )
     itcz_active = itcz_hits >= 2 or (
@@ -643,7 +670,7 @@ def _analyze_day_synoptic(slice_forecasts: List[HourlyForecast], lat: float) -> 
         if (fc.surface_pressure <= 1015.0)
         and not (335.0 <= fc.wind_direction_10m or fc.wind_direction_10m <= 45.0)
         and (
-            fc.vertical_velocity_700hPa <= -0.03
+            fc.vertical_velocity_700hPa >= 0.03
             or fc.relative_humidity_700hPa >= 62.0
             or fc.relative_humidity_850hPa >= 74.0
             or max(fc.precipitation, fc.rain, fc.showers) >= 0.2
@@ -1270,10 +1297,25 @@ def fetch_open_meteo(lat: float, lon: float, wind_unit: str = "kmh", cycle_key: 
     return {}
 
 
+def _filter_trace_rain(
+    precipitation: float, rain: float, showers: float, humidity: float,
+) -> tuple[float, float, float]:
+    """Áp dụng cùng quy tắc mưa vết cho chân mây và lượng mưa hiển thị."""
+    amount = max(precipitation, rain, showers)
+    if amount >= 0.35:
+        return precipitation, rain, showers
+    if amount < 0.1:
+        return 0.0, 0.0, 0.0
+
+    scale = smooth_weight(humidity, 75.0, 90.0)
+    return round(precipitation * scale, 2), round(rain * scale, 2), round(showers * scale, 2)
+
+
 def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
     hourly = data["hourly"]
     times = hourly["time"]
     n_len = len(times)
+    wind_unit = "ms" if data.get("hourly_units", {}).get("wind_speed_10m") == "m/s" else "kmh"
     forecasts: List[HourlyForecast] = []
 
     rh2_series = hourly.get("relative_humidity_2m", [75.0] * n_len)
@@ -1311,14 +1353,12 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
         spread = max(0.1, temp_val - dew_val)
         espy_ft = (spread / 2.5) * 1000.0
         low_cloud_factor = 1.0 - 0.28 * smooth_weight(cloud_low, 40.0, 95.0)
-        lift_factor = 1.0 - 0.15 * smooth_weight(-w700_val, 0.05, 0.40)
+        lift_factor = 1.0 - 0.15 * smooth_weight(w700_val, 0.05, 0.40)
 
-        raw_rain_est = max(
-            0.0,
-            _extract_series_with_fallback(hourly.get("precipitation", [0.0] * n_len), i, default=0.0),
-            _extract_series_with_fallback(hourly.get("rain", [0.0] * n_len), i, default=0.0),
-            _extract_series_with_fallback(hourly.get("showers", [0.0] * n_len), i, default=0.0),
-        )
+        precipitation = max(0.0, _extract_series_with_fallback(hourly.get("precipitation", []), i))
+        rain = max(0.0, _extract_series_with_fallback(hourly.get("rain", []), i))
+        showers = max(0.0, _extract_series_with_fallback(hourly.get("showers", []), i))
+        rain_for_cloud = max(_filter_trace_rain(precipitation, rain, showers, rh2_val))
 
         if cloud_low < 25.0 and cloud_mid >= 45.0 and cloud_high < 40.0:
             mid_base_ft = 8200.0 + 4200.0 * smooth_weight(rh700_val, 50.0, 90.0)
@@ -1335,9 +1375,11 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
             cloud_base_ft = round(clamp(sparse_base_ft, 2500.0, 12000.0), 0)
             cloud_top_ft = round(clamp(cloud_base_ft + 1800.0 + cloud_total * 20.0, 4500.0, 16000.0), 0)
         else:
-            has_rain_now = raw_rain_est > 0.0
-            has_st_rain = has_rain_now and (cloud_low >= 35.0 or (cloud_total >= 55.0 and cloud_low >= 20.0))
-            rain_base_factor = 1.0 - 0.40 * smooth_weight(raw_rain_est, 0.0, 3.0)
+            has_nontrace_rain = rain_for_cloud >= 0.35
+            has_st_rain = has_nontrace_rain and (
+                cloud_low >= 35.0 or (cloud_total >= 55.0 and cloud_low >= 20.0)
+            )
+            rain_base_factor = 1.0 - 0.40 * smooth_weight(rain_for_cloud, 0.0, 3.0)
             est_base = espy_ft * low_cloud_factor * lift_factor * rain_base_factor
 
             if cloud_low >= 65.0 and rh850_val >= 75.0:
@@ -1349,13 +1391,13 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
             cloud_base_ft = round(clamp(est_base, 164.0 if has_st_rain else 200.0, 25000.0), 0)
             if has_st_rain:
                 cloud_base_ft = round(clamp(cloud_base_ft, 164.0, 492.0), 0)
-            elif has_rain_now:
+            elif has_nontrace_rain:
                 cloud_base_ft = round(clamp(cloud_base_ft, 200.0, 2200.0), 0)
 
             convective_boost = 1.0 + 0.30 * (1.0 if w_code in (95, 96, 99) else 0.0)
             mid_lift_ft = 4200.0 * smooth_weight(cloud_mid, 50.0, 90.0) if (cloud_low >= 35.0 and rh700_val >= 65.0) else 0.0
             high_lift_ft = 8000.0 * smooth_weight(cloud_high, 55.0, 92.0) if (cloud_low >= 35.0 or cloud_mid >= 45.0) else 0.0
-            conv_dyn_w = smooth_weight(-w700_val, 0.03, 0.22) * smooth_weight(rh700_val, 55.0, 82.0)
+            conv_dyn_w = smooth_weight(w700_val, 0.03, 0.22) * smooth_weight(rh700_val, 55.0, 82.0)
             conv_lift_ft = 11000.0 * smooth_weight(cape_val, 550.0, 2200.0) * (0.25 + 0.75 * conv_dyn_w)
             thickness = (
                 1800.0
@@ -1376,9 +1418,9 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
                 precipitation_probability_model=clamp(
                     _extract_series_with_fallback(hourly.get("precipitation_probability", [0.0] * n_len), i, default=0.0)
                 ),
-                precipitation=max(0.0, _extract_series_with_fallback(hourly.get("precipitation", [0.0] * n_len), i, default=0.0)),
-                rain=max(0.0, _extract_series_with_fallback(hourly.get("rain", [0.0] * n_len), i, default=0.0)),
-                showers=max(0.0, _extract_series_with_fallback(hourly.get("showers", [0.0] * n_len), i, default=0.0)),
+                precipitation=precipitation,
+                rain=rain,
+                showers=showers,
                 weather_code=w_code,
                 cloud_cover=cloud_total,
                 cloud_cover_low=cloud_low,
@@ -1396,13 +1438,14 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
                 vertical_velocity_700hPa=w700_val,
                 estimated_cloud_base_ft=cloud_base_ft,
                 estimated_cloud_top_ft=cloud_top_ft,
+                wind_unit=wind_unit,
             )
         )
     return forecasts
 
 
 def calibrate_visibility_and_wind(
-    fc: HourlyForecast, airport_cfg: Dict[str, Any], wind_unit: str = "kmh"
+    fc: HourlyForecast, airport_cfg: Dict[str, Any], wind_unit: str | None = None
 ) -> None:
     dt = parse_local_dt(fc.forecast_time)
     hour = dt.hour
@@ -1418,16 +1461,18 @@ def calibrate_visibility_and_wind(
     morning_out = (1.0 - smooth_weight(hour, 5.0, 8.0)) if hour <= 8 else 0.0
     night_w = max(evening_in, morning_out)
     rh_w = smooth_weight(fc.relative_humidity_2m, 80.0, 95.0)
-    gust_kmh = fc.wind_gusts_10m if wind_unit == "kmh" else fc.wind_gusts_10m * 3.6
+    fc.wind_unit = wind_unit or fc.wind_unit
+    gust_kmh = _wind_in_kmh(fc.wind_gusts_10m, fc.wind_unit)
     no_strong_gust = 1.0 - smooth_weight(gust_kmh, 25.0, 40.0)
     calm_w = night_w * rh_w * no_strong_gust * (1.2 if is_nom_season else 1.0)
     if calm_w > 0.05:
-        cap_val = wind_cap_kmh if wind_unit == "kmh" else (wind_cap_kmh / 3.6)
+        wind_kmh = _wind_in_kmh(fc.wind_speed_10m, fc.wind_unit)
         blend_factor = min(calm_w, 0.85)
-        blended_cap = fc.wind_speed_10m * (1.0 - blend_factor) + min(fc.wind_speed_10m, cap_val) * blend_factor
-        fc.wind_speed_10m = round(blended_cap, 2)
+        blended_cap = wind_kmh * (1.0 - blend_factor) + min(wind_kmh, wind_cap_kmh) * blend_factor
+        fc.wind_speed_10m = _wind_from_kmh(round(blended_cap, 2), fc.wind_unit)
 
     vis = fc.visibility_raw
+    min_vis = 200.0
     spread = dewpoint_spread(fc.temperature_2m, fc.dew_point_2m)
     rain_amount = max(fc.precipitation, fc.rain, fc.showers)
 
@@ -1450,19 +1495,21 @@ def calibrate_visibility_and_wind(
         fog_risk_w = clamp(fog_risk_w, 0.0, 1.0)
 
         if fog_risk_w > 0.05:
-            fog_target = max(800.0, min(vis, 4500.0) + fog_bias_m)
+            vis = min(vis, fc.visibility_raw)
+            fog_target = min(vis, max(800.0, min(vis, 4500.0) + fog_bias_m))
             vis = vis * (1.0 - fog_risk_w) + fog_target * fog_risk_w
+            min_vis = clamp(vis, 0.0, min_vis)
         else:
             clear_boost_w = smooth_weight(spread, 2.5, 7.0) * dry_w
             boost_m = (4200.0 if is_dry_season else 2800.0) if terrain in ("valley_basin", "delta") else 1800.0
             vis += boost_m * clear_boost_w
 
-    fc.visibility_m = clamp(vis, 200.0, 35000.0)
+    fc.visibility_m = clamp(vis, min_vis, 35000.0)
 
 
 def process_forecast_models(
     forecasts: List[HourlyForecast],
-    wind_unit: str = "kmh",
+    wind_unit: str | None = None,
     airport_cfg: Dict[str, Any] | None = None,
 ) -> List[HourlyForecast]:
     cfg = airport_cfg or {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 6.0, "lat": 20.0}
@@ -1472,13 +1519,9 @@ def process_forecast_models(
     for fc in forecasts:
         calibrate_visibility_and_wind(fc, cfg, wind_unit)
 
-        rain_raw = max(fc.precipitation, fc.rain, fc.showers)
-        trace_keep = smooth_weight(fc.relative_humidity_2m, 75.0, 90.0)
-        if rain_raw < 0.35:
-            scale = trace_keep if rain_raw >= 0.1 else 0.0
-            fc.precipitation = round(fc.precipitation * scale, 2)
-            fc.rain = round(fc.rain * scale, 2)
-            fc.showers = round(fc.showers * scale, 2)
+        fc.precipitation, fc.rain, fc.showers = _filter_trace_rain(
+            fc.precipitation, fc.rain, fc.showers, fc.relative_humidity_2m,
+        )
 
         dt = parse_local_dt(fc.forecast_time)
         month = dt.month
@@ -1498,7 +1541,7 @@ def process_forecast_models(
         spread_dry_penalty = 10.0 * smooth_weight(spread, 6.5, 11.0)
         moisture = moisture + spread_wet_bonus - spread_dry_penalty
 
-        wind_kmh = fc.wind_speed_10m if wind_unit == "kmh" else fc.wind_speed_10m * 3.6
+        wind_kmh = _wind_in_kmh(fc.wind_speed_10m, fc.wind_unit)
         if 30 <= fc.wind_direction_10m <= 130 and wind_kmh >= 5:
             moisture += 5.0 * smooth_weight(wind_kmh, 5.0, 18.0)
         elif 200 <= fc.wind_direction_10m <= 260 and spread > 3.5:
@@ -1523,7 +1566,7 @@ def process_forecast_models(
             1.20 if month in (5, 6, 7, 8, 9) else (0.60 if month in (11, 12, 1, 2) else 0.90)
         )
         fc.instability_score = clamp(cape_score * daytime_factor * seasonal_factor)
-        lift_up = max(0.0, -fc.vertical_velocity_700hPa)
+        lift_up = max(0.0, fc.vertical_velocity_700hPa)
         fc.lifting_score = clamp(lift_up * 100.0)
 
         subcloud_wet = (
@@ -1693,12 +1736,18 @@ def _score_trough_at_point(
     pressure_low_w = 1.0 - smooth_weight(p, 1011.0, 1016.5)
     pressure_anom_w = smooth_weight(pressure_trough_anom, 0.25, 2.2)
 
-    u_cur, v_cur = _wind_meridional_u_v(fc.wind_speed_10m, fc.wind_direction_10m)
+    u_cur, v_cur = _wind_meridional_u_v(
+        _wind_in_kmh(fc.wind_speed_10m, fc.wind_unit), fc.wind_direction_10m
+    )
     conv_score = 0.0
     wind_shift_note = ""
     if prev_fc is not None and next_fc is not None:
-        _, v_n = _wind_meridional_u_v(prev_fc.wind_speed_10m, prev_fc.wind_direction_10m)
-        _, v_s = _wind_meridional_u_v(next_fc.wind_speed_10m, next_fc.wind_direction_10m)
+        _, v_n = _wind_meridional_u_v(
+            _wind_in_kmh(prev_fc.wind_speed_10m, prev_fc.wind_unit), prev_fc.wind_direction_10m
+        )
+        _, v_s = _wind_meridional_u_v(
+            _wind_in_kmh(next_fc.wind_speed_10m, next_fc.wind_unit), next_fc.wind_direction_10m
+        )
         meridional_conv = v_s - v_n
         if meridional_conv > 0.35:
             conv_score += clamp(meridional_conv * 9.0, 0.0, 35.0)
@@ -1709,7 +1758,7 @@ def _score_trough_at_point(
             conv_score += 22.0
             wind_shift_note = f"đổi gió {prev_fc.wind_direction_10m:.0f}°->{fc.wind_direction_10m:.0f}°->{next_fc.wind_direction_10m:.0f}°"
 
-    lift_w = smooth_weight(-fc.vertical_velocity_700hPa, 0.02, 0.18)
+    lift_w = smooth_weight(fc.vertical_velocity_700hPa, 0.02, 0.18)
     moist_w = 0.5 * smooth_weight(fc.relative_humidity_850hPa, 68.0, 90.0) + 0.5 * smooth_weight(
         fc.relative_humidity_700hPa, 60.0, 85.0
     )
@@ -1731,12 +1780,13 @@ def _score_trough_at_point(
         "pressure_anom": round(pressure_trough_anom, 2),
         "wind_dir": round(fc.wind_direction_10m, 0),
         "wind_speed": round(fc.wind_speed_10m, 1),
+        "wind_unit": "m/s" if fc.wind_unit in ("ms", "m/s") else "km/h",
         "w700": round(fc.vertical_velocity_700hPa, 3),
         "rh850": round(fc.relative_humidity_850hPa, 0),
         "rh700": round(fc.relative_humidity_700hPa, 0),
         "rain_mm": round(rain_val, 1),
-        "u_wind": round(u_cur, 2),
-        "v_wind": round(v_cur, 2),
+        "u_wind": round(_wind_from_kmh(u_cur, fc.wind_unit), 2),
+        "v_wind": round(_wind_from_kmh(v_cur, fc.wind_unit), 2),
         "wind_shift": wind_shift_note,
     }
 
@@ -1834,7 +1884,7 @@ def scan_trough_latitude_band(
     matched_time = target_time_iso
     for lat_val in lats:
         try:
-            raw = fetch_open_meteo(lat=lat_val, lon=lon, wind_unit=wind_unit, cycle_key=cycle_key)
+            raw = fetch_open_meteo(lat=lat_val, lon=lon, wind_unit="kmh", cycle_key=cycle_key)
             fcs = parse_forecasts(raw) if raw and "hourly" in raw else []
         except Exception:
             fcs = []
@@ -1853,7 +1903,7 @@ def scan_trough_latitude_band(
                 chosen = fcs[0]
                 matched_time = chosen.forecast_time
 
-        point_forecasts.append((lat_val, chosen))
+        point_forecasts.append((lat_val, convert_forecast_wind(chosen, wind_unit) if chosen else None))
 
     profiles: List[Dict[str, Any]] = []
     for idx, (lat_val, fc) in enumerate(point_forecasts):
@@ -1932,8 +1982,8 @@ def format_trough_latitude_summary(scan_result: Dict[str, Any]) -> str:
         shift_txt = f", {p['wind_shift']}" if p.get("wind_shift") else ""
         lines.append(
             f"• {p['lat']:.1f}°N: điểm={p['score']:.1f}, P={p['pressure']:.1f} hPa "
-            f"(trũng áp {p['pressure_anom']:+.2f} hPa), gió={p['wind_dir']:.0f}° {p['wind_speed']:.1f}, "
-            f"w700={p['w700']:+.3f}, RH850={p['rh850']:.0f}%{shift_txt}{mark}"
+            f"(trũng áp {p['pressure_anom']:+.2f} hPa), gió={p['wind_dir']:.0f}° {p['wind_speed']:.1f} {p.get('wind_unit', 'km/h')}, "
+            f"w700={p['w700']:+.3f} m/s, RH850={p['rh850']:.0f}%{shift_txt}{mark}"
         )
     return "\n".join(lines)
 
@@ -1957,7 +2007,8 @@ def get_processed_airport_forecasts(
         raw_data = fetch_open_meteo(
             lat=lat,
             lon=lon,
-            wind_unit=api_wind_unit,
+            # Dùng cùng đầu vào đã làm tròn từ API cho cả hai cách hiển thị.
+            wind_unit="kmh",
             cycle_key=current_cycle,
         )
     except Exception:
@@ -1967,6 +2018,6 @@ def get_processed_airport_forecasts(
         return [], current_cycle
 
     parsed = parse_forecasts(raw_data)
-    processed = process_forecast_models(parsed, wind_unit=api_wind_unit, airport_cfg=airport_cfg)
+    processed = process_forecast_models(parsed, airport_cfg=airport_cfg)
     fetched_at = str(raw_data.get("_fetched_at", current_cycle))
-    return processed, fetched_at
+    return [convert_forecast_wind(fc, api_wind_unit) for fc in processed], fetched_at
