@@ -451,35 +451,57 @@ def enable_horizontal_drag_scroll(
             const doc = parentWindow.document;
             const selector = "." + parentWindow.CSS.escape({container_json});
             const nonce = {nonce_json};
+            const bindingKey = parentWindow.Symbol.for("sanbay.dragScroll");
+            const boundContainers = new WeakSet();
 
             function bindContainers() {{
                 doc.querySelectorAll(selector).forEach((el) => {{
+                    if (boundContainers.has(el)) return;
+                    boundContainers.add(el);
+
+                    // Streamlit có thể giữ bảng khi tạo lại iframe chứa bộ xử lý kéo.
+                    el[bindingKey]?.abort();
+                    const binding = new parentWindow.AbortController();
+                    el[bindingKey] = binding;
+                    const listenerOptions = {{ signal: binding.signal }};
                     el.dataset.renderNonce = nonce;
-                    if (el.dataset.dragScrollBound === "1") return;
                     el.dataset.dragScrollBound = "1";
                     el.style.cursor = "grab";
 
-                    let startX = null;
+                    let pointerId = null;
+                    let startX = 0;
                     let startScrollLeft = 0;
 
-                    function stopDragging() {{
-                        startX = null;
+                    function stopDragging(e) {{
+                        if (e.pointerId !== pointerId) return;
+                        pointerId = null;
                         el.style.cursor = "grab";
                     }}
 
-                    el.addEventListener("mousedown", (e) => {{
-                        if (e.button !== 0 || el.scrollWidth <= el.clientWidth) return;
+                    el.addEventListener("pointerdown", (e) => {{
+                        if (e.pointerType !== "mouse" || e.button !== 0 || pointerId !== null) return;
+                        if (el.scrollWidth <= el.clientWidth || e.target === el) return;
+                        if (e.target.closest("a, button, input, select, textarea, [contenteditable]")) return;
+
+                        // Chặn trình duyệt chọn hoặc kéo chữ ngay khi nhấn vào ô.
+                        e.preventDefault();
+                        pointerId = e.pointerId;
                         startX = e.clientX;
                         startScrollLeft = el.scrollLeft;
+                        el.setPointerCapture(pointerId);
                         el.style.cursor = "grabbing";
-                    }});
-                    el.addEventListener("mouseup", stopDragging);
-                    el.addEventListener("mouseleave", stopDragging);
-                    el.addEventListener("mousemove", (e) => {{
-                        if (startX === null) return;
-                        e.preventDefault();
+                        if (el.tabIndex >= 0) el.focus({{ preventScroll: true }});
+                    }}, listenerOptions);
+                    el.addEventListener("dragstart", (e) => {{
+                        if (pointerId !== null) e.preventDefault();
+                    }}, listenerOptions);
+                    el.addEventListener("pointerup", stopDragging, listenerOptions);
+                    el.addEventListener("pointercancel", stopDragging, listenerOptions);
+                    el.addEventListener("lostpointercapture", stopDragging, listenerOptions);
+                    el.addEventListener("pointermove", (e) => {{
+                        if (e.pointerId !== pointerId) return;
                         el.scrollLeft = startScrollLeft - (e.clientX - startX) * 1.15;
-                    }});
+                    }}, listenerOptions);
                 }});
             }}
 
