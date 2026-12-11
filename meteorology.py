@@ -239,14 +239,16 @@ def is_mist_or_fog_condition(fc: HourlyForecast, lat: float | None = None) -> bo
     return vis_km < 6.0 and spread <= spread_max and fc.relative_humidity_2m >= rh_min
 
 
-def detect_drizzle_condition(fc: HourlyForecast, lat: float | None = None) -> tuple[bool, str]:
+def detect_drizzle_condition(
+    fc: HourlyForecast, lat: float | None = None, *, visibility_m: float | None = None,
+) -> tuple[bool, str]:
     rain_amt = max(fc.precipitation, fc.rain, fc.showers)
     if rain_amt >= 0.2:
         return False, ""
 
     spread = dewpoint_spread(fc.temperature_2m, fc.dew_point_2m)
     base_m = fc.estimated_cloud_base_ft * 0.3048
-    vis_km = fc.visibility_m / 1000.0
+    vis_km = (fc.visibility_m if visibility_m is None else visibility_m) / 1000.0
     dt = parse_local_dt(fc.forecast_time)
 
     is_north_central = lat is None or lat >= 17.5
@@ -1475,6 +1477,10 @@ def calibrate_visibility_and_wind(
     min_vis = 200.0
     spread = dewpoint_spread(fc.temperature_2m, fc.dew_point_2m)
     rain_amount = max(fc.precipitation, fc.rain, fc.showers)
+    saturation_weight = (
+        (1.0 - smooth_weight(spread, 0.6, 2.2))
+        * smooth_weight(fc.relative_humidity_2m, 82.0, 96.0)
+    )
 
     day_w = smooth_weight(hour, 6.0, 9.0) * (1.0 - smooth_weight(hour, 16.5, 19.0))
     dry_w = 1.0 - smooth_weight(fc.relative_humidity_2m, 80.0, 90.0)
@@ -1487,7 +1493,7 @@ def calibrate_visibility_and_wind(
         vis = vis * (1.0 - day_clear_w) + target_vis * day_clear_w
 
     if rain_amount < 0.3:
-        fog_risk_w = (1.0 - smooth_weight(spread, 0.6, 2.2)) * smooth_weight(fc.relative_humidity_2m, 82.0, 96.0)
+        fog_risk_w = saturation_weight
         if terrain == "valley_basin":
             fog_risk_w *= 1.25 if is_nom_season else 1.10
         elif terrain == "highland":
@@ -1503,6 +1509,24 @@ def calibrate_visibility_and_wind(
             clear_boost_w = smooth_weight(spread, 2.5, 7.0) * dry_w
             boost_m = (4200.0 if is_dry_season else 2800.0) if terrain in ("valley_basin", "delta") else 1800.0
             vis += boost_m * clear_boost_w
+
+    base_m = fc.estimated_cloud_base_ft * 0.3048
+    if 0.0 < base_m < 500.0 and fc.cloud_cover_low > 50.0:
+        model_drizzle = fc.weather_code in (51, 53, 55, 56, 57)
+        lat = float(airport_cfg.get("lat", 20.0))
+        drizzle_signal = model_drizzle or detect_drizzle_condition(
+            fc, lat=lat, visibility_m=fc.visibility_raw,
+        )[0]
+        if drizzle_signal:
+            cloud_weight = smooth_weight(fc.cloud_cover_low, 50.0, 85.0)
+            base_weight = 1.0 - smooth_weight(base_m, 150.0, 500.0)
+            # Ước lượng riêng từ tầm nhìn gốc để tránh cộng dồn mức giảm do sương.
+            target_m = 2000.0 if model_drizzle else 3000.0
+            weight = 0.90 * cloud_weight * base_weight * saturation_weight
+            if weight > 0.0:
+                drizzle_vis = fc.visibility_raw - weight * max(0.0, fc.visibility_raw - target_m)
+                vis = min(vis, drizzle_vis)
+                min_vis = min(min_vis, max(0.0, drizzle_vis))
 
     fc.visibility_m = clamp(vis, min_vis, 35000.0)
 
