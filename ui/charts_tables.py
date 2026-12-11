@@ -433,15 +433,22 @@ def render_rp5_horizontal_table(
     )
 
 
-def enable_horizontal_drag_scroll() -> None:
-    """Kích hoạt kéo chuột trái để cuộn ngang trên .rp5-container và cập nhật badge ngày."""
+def enable_horizontal_drag_scroll(
+    container_class: str = "rp5-container",
+    render_nonce: str = "",
+) -> None:
+    """Kích hoạt kéo chuột trái để cuộn ngang trên container bảng và cập nhật badge ngày."""
+    safe_class = html.escape(container_class or "rp5-container")
+    safe_nonce = html.escape(render_nonce or "")
     components.html(
-        """
+        f"""
         <script>
-        (function() {
+        (function() {{
             const doc = window.parent ? window.parent.document : document;
+            const targetSelector = '.{safe_class}';
+            const nonce = '{safe_nonce}';
 
-            function updateVisibleDayBadge(el) {
+            function updateVisibleDayBadge(el) {{
                 const wrapper = el.closest('.rp5-wrapper');
                 if (!wrapper) return;
                 const badge = wrapper.querySelector('.rp5-live-day-badge');
@@ -451,69 +458,164 @@ def enable_horizontal_drag_scroll() -> None:
                     ? stickyCol.getBoundingClientRect().right
                     : el.getBoundingClientRect().left;
                 const hourCells = el.querySelectorAll('td.hour-cell[data-day-label]');
-                for (const cell of hourCells) {
+                for (const cell of hourCells) {{
                     const rect = cell.getBoundingClientRect();
-                    if (rect.right > leftOffset + 2) {
+                    if (rect.right > leftOffset + 2) {{
                         const dLabel = cell.getAttribute('data-day-label');
-                        if (dLabel && badge.textContent !== dLabel) {
+                        if (dLabel && badge.textContent !== dLabel) {{
                             badge.textContent = dLabel;
-                        }
+                        }}
                         break;
-                    }
-                }
-            }
+                    }}
+                }}
+            }}
 
-            function bindAllContainers() {
-                const containers = doc.querySelectorAll('.rp5-container');
-                containers.forEach((el) => {
-                    if (el.dataset.dragScrollBound === '1') {
+            function bindAllContainers() {{
+                const containers = doc.querySelectorAll(targetSelector);
+                containers.forEach((el) => {{
+                    if (el.dataset.dragScrollBound === '1') {{
                         updateVisibleDayBadge(el);
                         return;
-                    }
+                    }}
                     el.dataset.dragScrollBound = '1';
+                    el.dataset.renderNonce = nonce;
                     el.style.cursor = 'grab';
 
                     let isDown = false;
                     let startX = 0;
                     let startScrollLeft = 0;
 
-                    el.addEventListener('mousedown', (e) => {
+                    el.addEventListener('mousedown', (e) => {{
                         if (e.button !== 0) return;
                         isDown = true;
                         el.style.cursor = 'grabbing';
                         startX = e.pageX - el.offsetLeft;
                         startScrollLeft = el.scrollLeft;
-                    });
+                    }});
 
-                    el.addEventListener('mouseleave', () => {
+                    el.addEventListener('mouseleave', () => {{
                         isDown = false;
                         el.style.cursor = 'grab';
-                    });
+                    }});
 
-                    el.addEventListener('mouseup', () => {
+                    el.addEventListener('mouseup', () => {{
                         isDown = false;
                         el.style.cursor = 'grab';
-                    });
+                    }});
 
-                    el.addEventListener('mousemove', (e) => {
+                    el.addEventListener('mousemove', (e) => {{
                         if (!isDown) return;
                         e.preventDefault();
                         const x = e.pageX - el.offsetLeft;
                         const walk = (x - startX) * 1.15;
                         el.scrollLeft = startScrollLeft - walk;
                         updateVisibleDayBadge(el);
-                    });
+                    }});
 
-                    el.addEventListener('scroll', () => updateVisibleDayBadge(el), { passive: true });
+                    el.addEventListener('scroll', () => updateVisibleDayBadge(el), {{ passive: true }});
                     updateVisibleDayBadge(el);
-                });
-            }
+                }});
+            }}
 
             bindAllContainers();
             const observer = new MutationObserver(() => bindAllContainers());
-            observer.observe(doc.body || doc.documentElement, { childList: true, subtree: true });
-        })();
+            observer.observe(doc.body || doc.documentElement, {{ childList: true, subtree: true }});
+        }})();
         </script>
         """,
         height=0,
     )
+
+
+def render_aviation_charts(
+    forecasts: List[HourlyForecast],
+    airport_name: str = "",
+) -> None:
+    """Vẽ biểu đồ Nhiệt độ & Điểm sương, Tầm nhìn & Lượng mưa theo mốc giờ."""
+    if not forecasts:
+        st.info("Không có dữ liệu biểu đồ.")
+        return
+
+    labels: List[str] = []
+    temps: List[float] = []
+    dews: List[float] = []
+    vis_km: List[float] = []
+    rain_mm: List[float] = []
+
+    for fc in forecasts:
+        dt = parse_local_dt(fc.forecast_time)
+        labels.append(dt.strftime("%d/%m %H:%M"))
+        temps.append(float(fc.temperature_2m))
+        dews.append(float(fc.dew_point_2m))
+        vis_km.append(float(fc.visibility_m) / 1000.0)
+        rain_mm.append(float(max(fc.precipitation, fc.rain, fc.showers)))
+
+    title_prefix = f"{airport_name} — " if airport_name else ""
+
+    fig_td = go.Figure()
+    fig_td.add_trace(
+        go.Scatter(
+            x=labels,
+            y=temps,
+            mode="lines+markers",
+            name="Nhiệt độ 2m (°C)",
+            line=dict(color="#dc2626", width=2),
+        )
+    )
+    fig_td.add_trace(
+        go.Scatter(
+            x=labels,
+            y=dews,
+            mode="lines+markers",
+            name="Điểm sương (°C)",
+            line=dict(color="#2563eb", width=2, dash="dash"),
+        )
+    )
+    fig_td.update_layout(
+        title=f"{title_prefix}Nhiệt độ & Điểm sương",
+        xaxis_title="Thời gian",
+        yaxis_title="°C",
+        height=290,
+        margin=dict(l=20, r=20, t=45, b=20),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+
+    fig_vr = go.Figure()
+    fig_vr.add_trace(
+        go.Bar(
+            x=labels,
+            y=rain_mm,
+            name="Lượng mưa (mm)",
+            marker_color="#38bdf8",
+            yaxis="y2",
+        )
+    )
+    fig_vr.add_trace(
+        go.Scatter(
+            x=labels,
+            y=vis_km,
+            mode="lines+markers",
+            name="Tầm nhìn (km)",
+            line=dict(color="#0f766e", width=2),
+        )
+    )
+    fig_vr.update_layout(
+        title=f"{title_prefix}Tầm nhìn & Lượng mưa",
+        xaxis_title="Thời gian",
+        yaxis=dict(title="Tầm nhìn (km)", rangemode="tozero"),
+        yaxis2=dict(
+            title="Lượng mưa (mm)",
+            overlaying="y",
+            side="right",
+            rangemode="tozero",
+        ),
+        height=290,
+        margin=dict(l=20, r=20, t=45, b=20),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+
+    c1, c2 = st.columns(2)
+    with c1:
+        st.plotly_chart(fig_td, use_container_width=True)
+    with c2:
+        st.plotly_chart(fig_vr, use_container_width=True)
