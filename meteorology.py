@@ -231,12 +231,32 @@ def wind_deg_to_dir(deg: float) -> str:
     return dirs[idx]
 
 
-def is_mist_or_fog_condition(fc: HourlyForecast, lat: float | None = None) -> bool:
-    vis_km = fc.visibility_m / 1000.0
+def _fog_or_mist_code(fc: HourlyForecast, lat: float | None = None) -> str | None:
+    if fc.visibility_m > 5000.0:
+        return None
+    model_fog = fc.weather_code in (45, 48)
+    model_drizzle = fc.weather_code in (51, 53, 55, 56, 57)
+    rain_amount = max(fc.precipitation, fc.rain, fc.showers)
+    if not model_fog and (
+        (rain_amount >= 0.2 and not model_drizzle)
+        or fc.weather_code in (61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99)
+    ):
+        return None
+
     spread = dewpoint_spread(fc.temperature_2m, fc.dew_point_2m)
     rh_min = 85.0 if (lat is None or lat >= 12.0) else 88.0
     spread_max = 1.6 if (lat is None or lat >= 12.0) else 1.3
-    return vis_km < 6.0 and spread <= spread_max and fc.relative_humidity_2m >= rh_min
+    if spread > spread_max or fc.relative_humidity_2m < rh_min:
+        return None
+    if fc.visibility_m < 1000.0:
+        if fc.relative_humidity_2m >= 90.0 and (model_fog or rain_amount < 0.2):
+            return "FG"
+        return None
+    return "BR"
+
+
+def is_mist_or_fog_condition(fc: HourlyForecast, lat: float | None = None) -> bool:
+    return _fog_or_mist_code(fc, lat) is not None
 
 
 def detect_drizzle_condition(
@@ -337,8 +357,7 @@ def classify_cloud_and_convection(
     lift = max(0.0, fc.vertical_velocity_700hPa)
     t_prob = fc.thunder_probability if thunder_prob is None else thunder_prob
     is_drizzle, _ = detect_drizzle_condition(fc, lat)
-    vis_km = fc.visibility_m / 1000.0
-    is_fog_or_mist = is_mist_or_fog_condition(fc, lat)
+    fog_or_mist = _fog_or_mist_code(fc, lat)
 
     try:
         month = parse_local_dt(fc.forecast_time).month
@@ -451,21 +470,19 @@ def classify_cloud_and_convection(
                 cloud_hint = f"Tổ hợp mây Cu con + tầng trung ({mid_label}) (nguy cơ dông)"
             else:
                 cloud_hint = "Tổ hợp mây Cu con phát triển (nguy cơ dông)"
-    elif not has_rain and vis_km < 1.0 and (is_fog_or_mist or spread <= 0.8) and fc.relative_humidity_2m >= 90.0:
+    elif fog_or_mist:
+        cloud_hint = "Sương mù (FG)" if fog_or_mist == "FG" else "Mù ẩm (BR)"
         if has_cufra_signal:
-            cloud_hint = "Sương mù (FG) kèm mây Cufra thấp (không mưa)"
-        else:
-            cloud_hint = "Sương mù (FG) sát mặt đất (không mưa)"
-    elif not has_rain and vis_km < 6.0 and is_fog_or_mist and spread <= 1.2 and (has_low_cloud_deck or base_m <= 300.0):
-        if has_cufra_signal:
-            cloud_hint = "Mù ẩm (BR) kèm mây Cufra / Sc thấp (không mưa)"
-        else:
-            cloud_hint = "Mù ẩm (BR) / mây Sc thấp (không mưa)"
-    elif not has_rain and vis_km < 6.0 and is_fog_or_mist and spread <= 1.0 and low_pct < 20.0:
-        cloud_hint = "Mù ẩm nhẹ (BR) / theo dõi sương mù sát mặt đất (không mưa)"
+            cloud_hint += " kèm mây Cufra thấp"
+        elif has_low_cloud_deck:
+            cloud_hint += " kèm mây thấp"
+        if fc.weather_code in (51, 53, 55, 56, 57):
+            cloud_hint += " và tín hiệu mưa phùn"
+        elif has_rain:
+            cloud_hint += " kèm mưa tại điểm"
     elif dom_layer == "clear" or (fc.cloud_cover < 15.0 and low_pct < 15.0 and mid_pct < 15.0 and high_pct < 20.0):
         if not has_rain and spread <= 1.5 and fc.relative_humidity_2m >= 85.0:
-            cloud_hint = "Ít mây / quang mây (ẩm cao, chú ý mù/sương sáng sớm)"
+            cloud_hint = "Ít mây / quang mây (ẩm cao)"
         else:
             cloud_hint = "Ít mây / quang mây"
     elif is_cb:
@@ -653,12 +670,7 @@ def _analyze_day_synoptic(slice_forecasts: List[HourlyForecast], lat: float) -> 
         dominant_month in (4, 5, 6, 7, 8, 9, 10) and any(fc.cape >= 750.0 for fc in slice_forecasts)
     )
 
-    fog_hits = sum(
-        1
-        for fc in slice_forecasts
-        if is_mist_or_fog_condition(fc, lat)
-        and (parse_local_dt(fc.forecast_time).hour <= 8 or parse_local_dt(fc.forecast_time).hour >= 21)
-    )
+    fog_hits = sum(is_mist_or_fog_condition(fc, lat) for fc in slice_forecasts)
 
     se_s_sw_hits = sum(
         1
@@ -767,7 +779,7 @@ def _analyze_day_synoptic(slice_forecasts: List[HourlyForecast], lat: float) -> 
         synoptic_found.append("Trường áp suy yếu, hoàn lưu gió nhẹ")
 
     if fog_hits >= 2:
-        synoptic_found.append(f"Sương mù / mù ẩm giảm tầm nhìn ({fog_hits} mốc đêm–sáng)")
+        synoptic_found.append(f"Sương mù / mù ẩm giảm tầm nhìn ({fog_hits} mốc)")
     elif drizzle_hits >= 1:
         synoptic_found.append(f"Nguy cơ mưa phùn nhẹ / mù ướt sát mặt đất ({drizzle_hits} mốc)")
 
@@ -1446,8 +1458,50 @@ def parse_forecasts(data: Dict[str, Any]) -> List[HourlyForecast]:
     return forecasts
 
 
+def _fog_trend_strength(hours: List[HourlyForecast], terrain: str) -> float:
+    """Tín hiệu sương phát triển từ ba giờ dự báo liên tiếp trong cùng chuỗi."""
+    if len(hours) != 3:
+        return 0.0
+    first, middle, last = hours
+    times = [parse_local_dt(fc.forecast_time) for fc in hours]
+    if any(b - a != timedelta(hours=1) for a, b in zip(times, times[1:])):
+        return 0.0
+    spreads = [dewpoint_spread(fc.temperature_2m, fc.dew_point_2m) for fc in hours]
+    # Loại xu thế tan sương hoặc giờ bị giảm tầm nhìn chủ yếu do mưa.
+    if (spreads[-1] > spreads[1] + 0.2 or last.visibility_raw > middle.visibility_raw + 500
+            or any(max(fc.precipitation, fc.rain, fc.showers) >= 0.2 for fc in hours)):
+        return 0.0
+    wet = (1.0 - smooth_weight(spreads[-1], 0.3, 1.3)) * smooth_weight(
+        min(middle.relative_humidity_2m, last.relative_humidity_2m), 90.0, 98.0
+    )
+    if all(fc.weather_code in (45, 48) for fc in hours):
+        return wet
+
+    winds = [_wind_in_kmh(fc.wind_speed_10m, fc.wind_unit) for fc in hours]
+    visibility_drop = smooth_weight(first.visibility_raw - last.visibility_raw, 300.0, 2500.0)
+    if terrain == "coastal":
+        # Gió bền hướng là chỉ dấu hỗ trợ khi thiếu nhiệt độ mặt biển.
+        turns = [abs((b.wind_direction_10m - a.wind_direction_10m + 180) % 360 - 180)
+                 for a, b in zip(hours, hours[1:])]
+        advection = (smooth_weight(min(winds), 3.0, 9.0)
+                     * (1.0 - smooth_weight(max(turns), 25.0, 75.0))
+                     * smooth_weight(last.cloud_cover_low, 45.0, 85.0)
+                     * visibility_drop)
+    else:
+        advection = 0.0
+    radiation = 0.0
+    if times[-1].hour >= 19 or times[-1].hour <= 7:
+        radiation = (smooth_weight(first.temperature_2m - last.temperature_2m, 0.2, 1.5)
+                     * smooth_weight(spreads[0] - spreads[-1], 0.1, 1.0)
+                     * (1.0 - smooth_weight(max(winds), 7.0, 17.0))
+                     * (1.0 - smooth_weight(max(fc.cloud_cover for fc in hours), 35.0, 75.0))
+                     * visibility_drop)
+    return wet * max(radiation, advection)
+
+
 def calibrate_visibility_and_wind(
-    fc: HourlyForecast, airport_cfg: Dict[str, Any], wind_unit: str | None = None
+    fc: HourlyForecast, airport_cfg: Dict[str, Any], wind_unit: str | None = None,
+    *, fog_trend: float = 0.0,
 ) -> None:
     dt = parse_local_dt(fc.forecast_time)
     hour = dt.hour
@@ -1464,11 +1518,11 @@ def calibrate_visibility_and_wind(
     night_w = max(evening_in, morning_out)
     rh_w = smooth_weight(fc.relative_humidity_2m, 80.0, 95.0)
     fc.wind_unit = wind_unit or fc.wind_unit
+    wind_kmh = _wind_in_kmh(fc.wind_speed_10m, fc.wind_unit)
     gust_kmh = _wind_in_kmh(fc.wind_gusts_10m, fc.wind_unit)
     no_strong_gust = 1.0 - smooth_weight(gust_kmh, 25.0, 40.0)
     calm_w = night_w * rh_w * no_strong_gust * (1.2 if is_nom_season else 1.0)
     if calm_w > 0.05:
-        wind_kmh = _wind_in_kmh(fc.wind_speed_10m, fc.wind_unit)
         blend_factor = min(calm_w, 0.85)
         blended_cap = wind_kmh * (1.0 - blend_factor) + min(wind_kmh, wind_cap_kmh) * blend_factor
         fc.wind_speed_10m = _wind_from_kmh(round(blended_cap, 2), fc.wind_unit)
@@ -1492,8 +1546,18 @@ def calibrate_visibility_and_wind(
         target_vis = max(vis, min_clear_vis)
         vis = vis * (1.0 - day_clear_w) + target_vis * day_clear_w
 
-    if rain_amount < 0.3:
-        fog_risk_w = saturation_weight
+    model_fog = fc.weather_code in (45, 48)
+    if rain_amount < 0.3 or model_fog:
+        night_fog_weight = max(1.0 - smooth_weight(hour, 6.0, 9.0), smooth_weight(hour, 19.0, 22.0))
+        radiation_support = (
+            night_fog_weight
+            * (1.0 - smooth_weight(wind_kmh, 8.0, 22.0))
+            * no_strong_gust
+            * (1.0 - smooth_weight(fc.cloud_cover, 30.0, 75.0))
+        )
+        raw_visibility_support = 1.0 - smooth_weight(fc.visibility_raw, 1000.0, 5000.0)
+        fog_support = 1.0 if model_fog else max(radiation_support, raw_visibility_support, fog_trend)
+        fog_risk_w = saturation_weight * fog_support
         if terrain == "valley_basin":
             fog_risk_w *= 1.25 if is_nom_season else 1.10
         elif terrain == "highland":
@@ -1503,6 +1567,8 @@ def calibrate_visibility_and_wind(
         if fog_risk_w > 0.05:
             vis = min(vis, fc.visibility_raw)
             fog_target = min(vis, max(800.0, min(vis, 4500.0) + fog_bias_m))
+            # Chuyển dần sang mốc 800 m sẵn có khi xu thế mạnh và gần bão hòa.
+            fog_target -= fog_trend * max(0.0, fog_target - 800.0)
             vis = vis * (1.0 - fog_risk_w) + fog_target * fog_risk_w
             min_vis = clamp(vis, 0.0, min_vis)
         else:
@@ -1540,8 +1606,14 @@ def process_forecast_models(
     terrain = cfg.get("terrain", "delta")
     lat = float(cfg.get("lat", 20.0))
 
-    for fc in forecasts:
-        calibrate_visibility_and_wind(fc, cfg, wind_unit)
+    # Đọc gió gốc trước khi hiệu chỉnh gió tại từng giờ.
+    if wind_unit is not None:
+        for fc in forecasts:
+            fc.wind_unit = wind_unit
+    trends = [_fog_trend_strength(forecasts[max(0, i - 2):i + 1], terrain)
+              for i in range(len(forecasts))]
+    for fc, trend in zip(forecasts, trends):
+        calibrate_visibility_and_wind(fc, cfg, wind_unit, fog_trend=trend)
 
         fc.precipitation, fc.rain, fc.showers = _filter_trace_rain(
             fc.precipitation, fc.rain, fc.showers, fc.relative_humidity_2m,
