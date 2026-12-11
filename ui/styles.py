@@ -87,7 +87,7 @@ html, body, [class*="css"] {
 
 .rp5-container {
     width: 100%;
-    max-height: 580px;
+    max-height: 620px;
     overflow: auto;
     border: 1px solid #cbd5e1;
     border-radius: 8px;
