@@ -120,6 +120,48 @@ def get_ceiling_bg(base_ft: float) -> str:
     return "#f8fafc; color:#0f172a;"
 
 
+def get_cloud_cover_bg(pct: float) -> str:
+    """Tô nền nhẹ theo mức độ che phủ mây (0–100%)."""
+    if pct >= 88:
+        return "#e2e8f0; color:#0f172a; font-weight:600;"
+    if pct >= 51:
+        return "#f1f5f9; color:#1e293b;"
+    if pct >= 25:
+        return "#f8fafc; color:#334155;"
+    return "#ffffff; color:#94a3b8;"
+
+
+def _dominant_layer_label(fc: HourlyForecast) -> Tuple[str, str]:
+    """Xác định tầng mây chi phối (Thấp / Trung / Cao / Hỗn hợp / Quang) để đối chiếu nhanh."""
+    low_v = max(0.0, min(100.0, float(fc.cloud_cover_low)))
+    mid_v = max(0.0, min(100.0, float(fc.cloud_cover_mid)))
+    high_v = max(0.0, min(100.0, float(fc.cloud_cover_high)))
+    tot_v = max(0.0, min(100.0, float(fc.cloud_cover)))
+
+    if tot_v < 15.0 and max(low_v, mid_v, high_v) < 20.0:
+        return "Quang / Ít", "#ffffff; color:#64748b;"
+
+    weights = {
+        "Thấp": low_v * 1.15,
+        "Trung": mid_v * 1.00,
+        "Cao": high_v * 0.90,
+    }
+    top_layer, top_score = max(weights.items(), key=lambda item: item[1])
+    sorted_scores = sorted(weights.values(), reverse=True)
+    if top_score < 20.0:
+        return "Hỗn hợp", "#f8fafc; color:#475569;"
+    if len(sorted_scores) > 1 and sorted_scores[1] >= top_score * 0.85:
+        return "Hỗn hợp", "#f8fafc; color:#334155;"
+
+    if top_layer == "Thấp" and low_v >= 50.0:
+        return "Thấp", "#fef9c3; color:#713f12; font-weight:600;"
+    if top_layer == "Thấp":
+        return "Thấp", "#f8fafc; color:#1e293b;"
+    if top_layer == "Trung":
+        return "Trung", "#eff6ff; color:#1e40af;"
+    return "Cao", "#f8fafc; color:#475569;"
+
+
 def render_rp5_horizontal_table(
     forecasts: List[HourlyForecast],
     wind_unit_text: str,
@@ -172,6 +214,7 @@ def render_rp5_horizontal_table(
         "hour": ['<td class="sticky-col sticky-top-hour row-title">Giờ địa phương</td>'],
         "icon": ['<td class="sticky-col row-title">Hiện tượng</td>'],
         "cloud_hint": ['<td class="sticky-col row-title">Dạng mây / Đối lưu</td>'],
+        "dom_layer": ['<td class="sticky-col row-title">Tầng mây chính</td>'],
         "pop": ['<td class="sticky-col row-title">PoP hiệu chỉnh (%)</td>'],
         "thunder": ['<td class="sticky-col row-title">Nguy cơ dông (%)</td>'],
         "rain": ['<td class="sticky-col row-title">Lượng mưa (mm)</td>'],
@@ -179,23 +222,22 @@ def render_rp5_horizontal_table(
         "dew": ['<td class="sticky-col row-title">Điểm sương (°C)</td>'],
         "cloud_base": [f'<td class="sticky-col row-title">Chân mây ({unit_label_pair})</td>'],
         "cloud_top": [f'<td class="sticky-col row-title">Đỉnh mây ({unit_label_pair})</td>'],
-        "wind": [f'<td class="sticky-col row-title">Gió duy trì ({wind_unit_text})</td>'],
-        "gust": [f'<td class="sticky-col row-title">Gió giật ({wind_unit_text})</td>'],
-        "rh": ['<td class="sticky-col row-title">Độ ẩm 2m (%)</td>'],
-        "vis_cal": ['<td class="sticky-col row-title">Tầm nhìn (km)</td>'],
-        "vis_raw": ['<td class="sticky-col row-title">Tầm nhìn gốc (km)</td>'],
         "cloud_total": ['<td class="sticky-col row-title">Mây tổng (%)</td>'],
         "cloud_low": ['<td class="sticky-col row-title">Mây thấp (%)</td>'],
         "cloud_mid": ['<td class="sticky-col row-title">Mây trung (%)</td>'],
         "cloud_high": ['<td class="sticky-col row-title">Mây cao (%)</td>'],
+        "wind": [f'<td class="sticky-col row-title">Gió duy trì ({wind_unit_text})</td>'],
+        "gust": [f'<td class="sticky-col row-title">Gió giật ({wind_unit_text})</td>'],
+        "rh": ['<td class="sticky-col row-title">Độ ẩm 2m (%)</td>'],
+        "vis_cal": ['<td class="sticky-col row-title">Tầm nhìn (km)</td>'],
         "rh850": ['<td class="sticky-col row-title">Độ ẩm 850hPa (%)</td>'],
         "press": ['<td class="sticky-col row-title">Áp suất (hPa)</td>'],
     }
 
     fmt_wind = ".1f" if wind_unit_text == "m/s" else ".0f"
     prev_day_str: str | None = None
-    first_dt = parse_local_dt(display_forecasts[0].forecast_time)
-    first_day_label = f"{viet_days[first_dt.weekday()]}, {first_dt.strftime('%d/%m')}"
+    first_day_key = parse_local_dt(display_forecasts[0].forecast_time).strftime("%d/%m")
+    first_day_label = f"{viet_days[parse_local_dt(display_forecasts[0].forecast_time).weekday()]}, {first_day_key}"
 
     for fc in display_forecasts:
         dt = parse_local_dt(fc.forecast_time)
@@ -205,12 +247,20 @@ def render_rp5_horizontal_table(
         prev_day_str = curr_day_str
 
         is_past = dt < past_cutoff
+        is_current_hour = dt == past_cutoff
         past_cls = " past-hour-col" if is_past else ""
-        cell_cls = f"{sep_cls}{past_cls}".strip()
+        curr_cls = " current-hour-col" if is_current_hour else ""
+        cell_cls = f"{sep_cls}{past_cls}{curr_cls}".strip()
 
         rain_val = max(fc.precipitation, fc.rain, fc.showers)
         vis_km = fc.visibility_m / 1000.0
         wind_dir = wind_deg_to_dir(fc.wind_direction_10m)
+
+        low_pct = max(0.0, min(100.0, float(fc.cloud_cover_low)))
+        mid_pct = max(0.0, min(100.0, float(fc.cloud_cover_mid)))
+        high_pct = max(0.0, min(100.0, float(fc.cloud_cover_high)))
+        tot_pct = max(0.0, min(100.0, float(fc.cloud_cover)))
+        dom_txt, dom_bg = _dominant_layer_label(fc)
 
         if cloud_unit == "ft":
             base_main = f"{fc.estimated_cloud_base_ft:.0f} ft"
@@ -230,14 +280,25 @@ def render_rp5_horizontal_table(
         else:
             hint_bg = "#f8fafc; color:#334155;"
 
-        hour_badge = '<span class="past-tag">Đã qua</span>' if is_past else ""
+        if is_past:
+            hour_badge = '<span class="past-tag">Đã qua</span>'
+        elif is_current_hour:
+            hour_badge = '<span class="current-tag">Hiện tại</span>'
+        else:
+            hour_badge = ""
+
         rows_by_key["hour"].append(
-            f'<td class="hour-cell sticky-top-hour {cell_cls}" data-day-label="{html.escape(curr_day_full)}">'
+            f'<td class="hour-cell sticky-top-hour {cell_cls}" '
+            f'data-day-key="{html.escape(curr_day_str)}" '
+            f'data-day-label="{html.escape(curr_day_full)}">'
             f'<div>{dt.strftime("%H:%M")}</div>{hour_badge}</td>'
         )
         rows_by_key["icon"].append(f'<td class="{cell_cls}" style="font-size:17px;">{get_weather_icon(fc)}</td>')
         rows_by_key["cloud_hint"].append(
             f'<td class="cloud-hint-cell {cell_cls}" style="background:{hint_bg}">{html.escape(fc.cloud_type_hint)}</td>'
+        )
+        rows_by_key["dom_layer"].append(
+            f'<td class="{cell_cls}" style="background:{dom_bg}">{html.escape(dom_txt)}</td>'
         )
         rows_by_key["pop"].append(
             f'<td class="{cell_cls}" style="background:{get_pop_bg(fc.pop_calibrated)}">{fc.pop_calibrated:.0f}%</td>'
@@ -263,6 +324,18 @@ def render_rp5_horizontal_table(
             f'<td class="{cell_cls}" style="background:#f8fafc;color:#0f172a;">'
             f'<div>{top_main}</div><div class="sub-unit">{top_sub}</div></td>'
         )
+        rows_by_key["cloud_total"].append(
+            f'<td class="{cell_cls}" style="background:{get_cloud_cover_bg(tot_pct)}">{tot_pct:.0f}%</td>'
+        )
+        rows_by_key["cloud_low"].append(
+            f'<td class="{cell_cls}" style="background:{get_cloud_cover_bg(low_pct)}">{low_pct:.0f}%</td>'
+        )
+        rows_by_key["cloud_mid"].append(
+            f'<td class="{cell_cls}" style="background:{get_cloud_cover_bg(mid_pct)}">{mid_pct:.0f}%</td>'
+        )
+        rows_by_key["cloud_high"].append(
+            f'<td class="{cell_cls}" style="background:{get_cloud_cover_bg(high_pct)}">{high_pct:.0f}%</td>'
+        )
         rows_by_key["wind"].append(f'<td class="{cell_cls}">{wind_dir} {fc.wind_speed_10m:{fmt_wind}}</td>')
         rows_by_key["gust"].append(
             f'<td class="{cell_cls}" style="background:{get_gust_bg(fc.wind_gusts_10m, wind_unit_text)}">{fc.wind_gusts_10m:{fmt_wind}}</td>'
@@ -271,11 +344,6 @@ def render_rp5_horizontal_table(
         rows_by_key["vis_cal"].append(
             f'<td class="{cell_cls}" style="background:{get_vis_bg(vis_km)};font-weight:600;">{vis_km:.1f}</td>'
         )
-        rows_by_key["vis_raw"].append(f'<td class="{cell_cls}" style="color:#64748b;">{fc.visibility_raw/1000:.1f}</td>')
-        rows_by_key["cloud_total"].append(f'<td class="{cell_cls}">{fc.cloud_cover:.0f}%</td>')
-        rows_by_key["cloud_low"].append(f'<td class="{cell_cls}">{fc.cloud_cover_low:.0f}%</td>')
-        rows_by_key["cloud_mid"].append(f'<td class="{cell_cls}">{fc.cloud_cover_mid:.0f}%</td>')
-        rows_by_key["cloud_high"].append(f'<td class="{cell_cls}">{fc.cloud_cover_high:.0f}%</td>')
         rows_by_key["rh850"].append(f'<td class="{cell_cls}" style="font-weight:600;">{fc.relative_humidity_850hPa:.0f}%</td>')
         rows_by_key["press"].append(f'<td class="{cell_cls}">{fc.surface_pressure:.0f}</td>')
 
@@ -283,13 +351,43 @@ def render_rp5_horizontal_table(
         active_keys = ["hour", "icon", "cloud_hint", "pop", "thunder", "rain", "rh850"]
     elif group_filter == "Mây, Tầm nhìn & Gió":
         active_keys = [
-            "hour", "icon", "cloud_hint", "cloud_base", "cloud_top",
-            "cloud_low", "cloud_total", "wind", "gust", "vis_cal", "temp", "dew",
+            "hour",
+            "icon",
+            "cloud_hint",
+            "dom_layer",
+            "cloud_base",
+            "cloud_top",
+            "cloud_low",
+            "cloud_mid",
+            "cloud_high",
+            "cloud_total",
+            "wind",
+            "gust",
+            "vis_cal",
+            "temp",
+            "dew",
         ]
     else:
         active_keys = [
-            "hour", "icon", "cloud_hint", "pop", "thunder", "rain",
-            "temp", "dew", "cloud_base", "cloud_top", "wind", "gust", "rh", "vis_cal",
+            "hour",
+            "icon",
+            "cloud_hint",
+            "dom_layer",
+            "pop",
+            "thunder",
+            "rain",
+            "temp",
+            "dew",
+            "cloud_base",
+            "cloud_top",
+            "cloud_low",
+            "cloud_mid",
+            "cloud_high",
+            "cloud_total",
+            "wind",
+            "gust",
+            "rh",
+            "vis_cal",
         ]
 
     body_rows_html = "".join(f"<tr>{''.join(rows_by_key[k])}</tr>" for k in active_keys)
@@ -310,7 +408,9 @@ def render_rp5_horizontal_table(
         ".rp5-table .sticky-col { min-width: 145px !important; max-width: 175px !important; }"
         ".rp5-table .sub-unit { font-size: 10.5px; color: #64748b; font-weight: 400; line-height: 1.15; }"
         ".rp5-table .past-tag { display: inline-block; margin-top: 2px; padding: 1px 5px; border-radius: 999px; font-size: 9.5px; font-weight: 600; background: #e2e8f0; color: #475569; }"
+        ".rp5-table .current-tag { display: inline-block; margin-top: 2px; padding: 1px 5px; border-radius: 999px; font-size: 9.5px; font-weight: 700; background: #dbeafe; color: #1d4ed8; }"
         ".rp5-table td.past-hour-col { opacity: 0.78; }"
+        ".rp5-table td.current-hour-col { box-shadow: inset 2px 0 0 #2563eb, inset -2px 0 0 #2563eb; }"
         ".rp5-table th.day-header { color: #ffffff !important; }"
         ".rp5-table th.day-header.day-selected { background: #1d4ed8 !important; color: #ffffff !important; }"
         "</style>"
@@ -320,7 +420,7 @@ def render_rp5_horizontal_table(
         f"{scoped_css}"
         '<div class="rp5-wrapper">'
         '<div class="rp5-live-day-bar">'
-        f'<span>📅 Đang xem ngày: <span class="rp5-live-day-badge">{html.escape(first_day_label)}</span></span>'
+        f'<span>📅 Đang xem ngày: <span class="rp5-live-day-badge" data-default-day="{html.escape(first_day_label)}">{html.escape(first_day_label)}</span></span>'
         '<span style="color:#475569;">Tự động cập nhật theo vị trí cuộn ngang</span>'
         "</div>"
         '<div class="rp5-container">'
@@ -333,195 +433,87 @@ def render_rp5_horizontal_table(
     )
 
 
-def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render_nonce: str = "") -> None:
-    nonce_safe = html.escape(render_nonce)
-    js_code = (
-        "<script>"
-        "(function() {"
-        "try {"
-        "const parentDoc = window.parent.document;"
-        "const parentWin = window.parent;"
-        f"const nonce = '{nonce_safe}';"
-        "function updateVisibleDayBadge(el) {"
-        "const wrapper = el.closest('.rp5-wrapper');"
-        "if (!wrapper) return;"
-        "const badge = wrapper.querySelector('.rp5-live-day-badge');"
-        "if (!badge) return;"
-        "const stickyCol = el.querySelector('.sticky-col');"
-        "const leftOffset = stickyCol ? stickyCol.getBoundingClientRect().right : el.getBoundingClientRect().left;"
-        "const hourCells = el.querySelectorAll('td.hour-cell[data-day-label]');"
-        "for (const cell of hourCells) {"
-        "const rect = cell.getBoundingClientRect();"
-        "if (rect.right > leftOffset + 2) {"
-        "const dLabel = cell.getAttribute('data-day-label');"
-        "if (dLabel && badge.textContent !== dLabel) badge.textContent = dLabel;"
-        "break;"
-        "}"
-        "}"
-        "}"
-        "function bindAllContainers() {"
-        f"const els = parentDoc.querySelectorAll('.{container_class}');"
-        "els.forEach((el) => {"
-        "if (el.dataset.dragNonce === nonce && el.dataset.dragBound === '1') {"
-        "updateVisibleDayBadge(el); return;"
-        "}"
-        "el.dataset.dragNonce = nonce;"
-        "el.dataset.dragBound = '1';"
-        "el.style.cursor = 'grab';"
-        "let isDown = false, startX = 0, scrollLeft = 0, moved = false;"
-        "const onMouseDown = (e) => {"
-        "if (e.button !== 0) return;"
-        "isDown = true; moved = false;"
-        "el.style.cursor = 'grabbing'; el.style.userSelect = 'none';"
-        "startX = e.pageX - el.offsetLeft; scrollLeft = el.scrollLeft;"
-        "};"
-        "const onMouseMove = (e) => {"
-        "if (!isDown) return;"
-        "const x = e.pageX - el.offsetLeft;"
-        "if (Math.abs(x - startX) > 4) moved = true;"
-        "if (!moved) return;"
-        "e.preventDefault();"
-        "el.scrollLeft = scrollLeft - (x - startX) * 1.25;"
-        "updateVisibleDayBadge(el);"
-        "};"
-        "const onMouseUp = () => {"
-        "if (!isDown) return; isDown = false;"
-        "el.style.cursor = 'grab'; el.style.removeProperty('user-select');"
-        "updateVisibleDayBadge(el);"
-        "setTimeout(() => { moved = false; }, 0);"
-        "};"
-        "el.addEventListener('mousedown', onMouseDown);"
-        "el.addEventListener('mousemove', onMouseMove);"
-        "el.addEventListener('scroll', () => updateVisibleDayBadge(el), { passive: true });"
-        "parentWin.addEventListener('mouseup', onMouseUp, { once: false });"
-        "updateVisibleDayBadge(el);"
-        "});"
-        "}"
-        "bindAllContainers();"
-        "const observer = new MutationObserver(() => bindAllContainers());"
-        "observer.observe(parentDoc.body, { childList: true, subtree: true });"
-        "setTimeout(() => observer.disconnect(), 4000);"
-        "} catch (err) {}"
-        "})();"
-        "</script>"
-    )
-    components.html(js_code, height=0, width=0)
+def enable_horizontal_drag_scroll() -> None:
+    """Kích hoạt kéo chuột trái để cuộn ngang trên .rp5-container và cập nhật badge ngày."""
+    components.html(
+        """
+        <script>
+        (function() {
+            const doc = window.parent ? window.parent.document : document;
 
+            function updateVisibleDayBadge(el) {
+                const wrapper = el.closest('.rp5-wrapper');
+                if (!wrapper) return;
+                const badge = wrapper.querySelector('.rp5-live-day-badge');
+                if (!badge) return;
+                const stickyCol = el.querySelector('.sticky-col');
+                const leftOffset = stickyCol
+                    ? stickyCol.getBoundingClientRect().right
+                    : el.getBoundingClientRect().left;
+                const hourCells = el.querySelectorAll('td.hour-cell[data-day-label]');
+                for (const cell of hourCells) {
+                    const rect = cell.getBoundingClientRect();
+                    if (rect.right > leftOffset + 2) {
+                        const dLabel = cell.getAttribute('data-day-label');
+                        if (dLabel && badge.textContent !== dLabel) {
+                            badge.textContent = dLabel;
+                        }
+                        break;
+                    }
+                }
+            }
 
-def render_aviation_charts(forecasts: List[HourlyForecast], airport_name: str) -> None:
-    if not forecasts:
-        return
+            function bindAllContainers() {
+                const containers = doc.querySelectorAll('.rp5-container');
+                containers.forEach((el) => {
+                    if (el.dataset.dragScrollBound === '1') {
+                        updateVisibleDayBadge(el);
+                        return;
+                    }
+                    el.dataset.dragScrollBound = '1';
+                    el.style.cursor = 'grab';
 
-    times = [parse_local_dt(fc.forecast_time) for fc in forecasts]
-    temps = [fc.temperature_2m for fc in forecasts]
-    dew_points = [fc.dew_point_2m for fc in forecasts]
-    vis_km = [round(fc.visibility_m / 1000.0, 2) for fc in forecasts]
-    rains = [max(fc.precipitation, fc.rain, fc.showers) for fc in forecasts]
+                    let isDown = false;
+                    let startX = 0;
+                    let startScrollLeft = 0;
 
-    shared_xaxis = dict(
-        title=None,
-        showspikes=True,
-        spikemode="across",
-        spikesnap="cursor",
-        tickformat="%H:%M<br>%d/%m",
-    )
-    bottom_legend = dict(
-        orientation="h",
-        yanchor="top",
-        y=-0.24,
-        xanchor="center",
-        x=0.5,
-        font=dict(size=12),
-    )
-    chart_config = {"displayModeBar": False, "responsive": True}
+                    el.addEventListener('mousedown', (e) => {
+                        if (e.button !== 0) return;
+                        isDown = true;
+                        el.style.cursor = 'grabbing';
+                        startX = e.pageX - el.offsetLeft;
+                        startScrollLeft = el.scrollLeft;
+                    });
 
-    st.markdown(f"**1. Nhiệt độ & Điểm sương (°C)** — {airport_name}")
-    fig_temp = go.Figure()
-    fig_temp.add_trace(
-        go.Scatter(
-            x=times,
-            y=temps,
-            name="Nhiệt độ 2m (°C)",
-            line=dict(color="#dc2626", width=2.5),
-            mode="lines+markers",
-            marker=dict(size=4),
-        )
-    )
-    fig_temp.add_trace(
-        go.Scatter(
-            x=times,
-            y=dew_points,
-            name="Điểm sương (°C)",
-            line=dict(color="#0284c7", width=2, dash="dot"),
-        )
-    )
-    fig_temp.update_layout(
-        xaxis=shared_xaxis,
-        yaxis_title="°C",
-        hovermode="x unified",
-        dragmode=False,
-        height=290,
-        margin=dict(l=12, r=12, t=14, b=65),
-        legend=bottom_legend,
-    )
-    st.plotly_chart(fig_temp, use_container_width=True, config=chart_config)
+                    el.addEventListener('mouseleave', () => {
+                        isDown = false;
+                        el.style.cursor = 'grab';
+                    });
 
-    st.markdown(f"**2. Tầm nhìn hiệu chỉnh (km)** — {airport_name}")
-    max_vis_y = max(14.0, max(vis_km) + 2.0)
-    fig_vis = go.Figure()
-    fig_vis.add_trace(
-        go.Scatter(
-            x=times,
-            y=vis_km,
-            name="Tầm nhìn hiệu chỉnh (km)",
-            fill="tozeroy",
-            fillcolor="rgba(5, 150, 105, 0.14)",
-            line=dict(color="#059669", width=2.5),
-        )
-    )
-    fig_vis.add_hline(
-        y=5.0,
-        line_dash="dash",
-        line_color="#d97706",
-        annotation_text="5.0 km",
-        annotation_position="top left",
-    )
-    fig_vis.add_hline(
-        y=1.5,
-        line_dash="dot",
-        line_color="#dc2626",
-        annotation_text="1.5 km",
-        annotation_position="bottom left",
-    )
-    fig_vis.update_layout(
-        xaxis=shared_xaxis,
-        yaxis=dict(title="km", range=[0, max_vis_y]),
-        hovermode="x unified",
-        dragmode=False,
-        height=290,
-        margin=dict(l=12, r=12, t=14, b=65),
-        legend=bottom_legend,
-    )
-    st.plotly_chart(fig_vis, use_container_width=True, config=chart_config)
+                    el.addEventListener('mouseup', () => {
+                        isDown = false;
+                        el.style.cursor = 'grab';
+                    });
 
-    st.markdown(f"**3. Lượng mưa (mm)** — {airport_name}")
-    fig_rain = go.Figure()
-    fig_rain.add_trace(
-        go.Bar(
-            x=times,
-            y=rains,
-            name="Lượng mưa (mm)",
-            marker_color="#2563eb",
-            opacity=0.85,
-        )
+                    el.addEventListener('mousemove', (e) => {
+                        if (!isDown) return;
+                        e.preventDefault();
+                        const x = e.pageX - el.offsetLeft;
+                        const walk = (x - startX) * 1.15;
+                        el.scrollLeft = startScrollLeft - walk;
+                        updateVisibleDayBadge(el);
+                    });
+
+                    el.addEventListener('scroll', () => updateVisibleDayBadge(el), { passive: true });
+                    updateVisibleDayBadge(el);
+                });
+            }
+
+            bindAllContainers();
+            const observer = new MutationObserver(() => bindAllContainers());
+            observer.observe(doc.body || doc.documentElement, { childList: true, subtree: true });
+        })();
+        </script>
+        """,
+        height=0,
     )
-    fig_rain.update_layout(
-        xaxis=shared_xaxis,
-        yaxis=dict(title="mm", rangemode="tozero"),
-        hovermode="x unified",
-        dragmode=False,
-        height=270,
-        margin=dict(l=12, r=12, t=14, b=65),
-        legend=bottom_legend,
-    )
-    st.plotly_chart(fig_rain, use_container_width=True, config=chart_config)
