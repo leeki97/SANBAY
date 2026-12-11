@@ -17,6 +17,11 @@ from airports import (
     TABLE_GROUP_OPTIONS,
     TIMEZONE,
 )
+from history_store import (
+    get_seamless_24h_forecasts,
+    init_history_db,
+    save_forecast_snapshots_once_per_hour,
+)
 from meteorology import (
     convert_cloud_ft,
     format_cloud_height,
@@ -48,9 +53,21 @@ st.set_page_config(
 
 inject_app_styles()
 
+
+@st.cache_resource
+def _ensure_history_db_ready() -> bool:
+    init_history_db()
+    return True
+
+
+_ensure_history_db_ready()
+
 now_vn = datetime.now(ZoneInfo(TIMEZONE))
 current_cycle = get_3h_cycle_key(now_vn)
-next_cycle_dt = datetime.strptime(current_cycle, "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo(TIMEZONE)) + timedelta(hours=3)
+next_cycle_dt = (
+    datetime.strptime(current_cycle, "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo(TIMEZONE))
+    + timedelta(hours=3)
+)
 
 airport_list = list(AIRPORT_DATABASE.keys())
 if "selected_airport" not in st.session_state or st.session_state["selected_airport"] not in AIRPORT_DATABASE:
@@ -68,12 +85,12 @@ if st.session_state["page_section"] == "intro":
         st.markdown(
             """
             <div class="hero-card">
-                <div class="hero-badge">✈️ HỆ THỐNG DỰ BÁO KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM • v4.41.0</div>
+                <div class="hero-badge">✈️ HỆ THỐNG KHÍ TƯỢNG HÀNG KHÔNG VIỆT NAM • v4.41.0</div>
                 <div class="hero-heading">Chào mừng đến với Nền tảng Dự báo Thời tiết Sân bay</div>
                 <p class="hero-subtext">
                     Cung cấp bản tin dự báo chi tiết từng giờ về mưa, dông đối lưu, tầm nhìn,
                     trần mây và gió bề mặt phục vụ khai thác bay tại các cảng hàng không
-                    trên toàn quốC, kèm theo tài liệu Khí tượng Hàng Không phục vụ dự báo viên và phi công ôn tập lý thuyết Hàng Không.
+                    trên toàn quốc.
                 </p>
                 <div class="hero-prompt">🎯 Bạn muốn dự báo cho sân bay nào?</div>
             </div>
@@ -167,20 +184,41 @@ if not all_forecasts:
     st.warning("Không có dữ liệu dự báo hợp lệ.")
     st.stop()
 
+# Lưu lịch sử theo từng giờ (chống ghi trùng mỗi mốc giờ chụp)
+save_forecast_snapshots_once_per_hour(
+    forecasts=all_forecasts,
+    airport_code=airport_code,
+    wind_unit=api_wind_unit,
+    captured_at=now_vn,
+    record_type="snapshot",
+)
+
 st.caption(
     f"🕒 Dữ liệu đồng bộ lúc: **{fetched_at}** • Chu kỳ 3h: `{current_cycle[11:]}` "
     f"(Tự động làm mới sau `{next_cycle_dt.strftime('%H:%M')}`) • *Chân/đỉnh mây là ước lượng mô hình NWP, không thay thế METAR/AWOS*"
 )
 
 horizon_hours = HORIZON_OPTIONS[horizon_label]
-future_forecasts = [
-    fc for fc in all_forecasts if parse_local_dt(fc.forecast_time) >= (now_vn - timedelta(hours=1))
-]
-if not future_forecasts:
-    future_forecasts = all_forecasts
+today_str = now_vn.strftime("%Y-%m-%d")
 
-filtered_forecasts = future_forecasts[:horizon_hours]
-current_fc = filtered_forecasts[0]
+# Dải 24h liền mạch của ngày hôm nay (kết hợp giờ đã qua + giờ hiện tại/sắp tới)
+today_24h_forecasts = get_seamless_24h_forecasts(
+    airport_code=airport_code,
+    wind_unit=api_wind_unit,
+    day_str=today_str,
+    now_dt=now_vn,
+    live_forecasts=all_forecasts,
+)
+later_forecasts = [
+    fc for fc in all_forecasts if parse_local_dt(fc.forecast_time).strftime("%Y-%m-%d") > today_str
+]
+combined_forecasts = (today_24h_forecasts + later_forecasts)[:horizon_hours]
+filtered_forecasts = combined_forecasts if combined_forecasts else all_forecasts[:horizon_hours]
+
+near_now = [
+    fc for fc in filtered_forecasts if parse_local_dt(fc.forecast_time) >= (now_vn - timedelta(hours=1))
+]
+current_fc = near_now[0] if near_now else filtered_forecasts[0]
 
 wind_fmt = f"{current_fc.wind_speed_10m:.1f}" if wind_unit_label == "m/s" else f"{current_fc.wind_speed_10m:.0f}"
 gust_fmt = f"{current_fc.wind_gusts_10m:.1f}" if wind_unit_label == "m/s" else f"{current_fc.wind_gusts_10m:.0f}"
@@ -267,12 +305,27 @@ if selected_day_choice == "Tất cả ngày":
     selected_day_24h = None
     if "rp5_day" in st.query_params:
         st.query_params.pop("rp5_day", None)
+    table_forecasts = filtered_forecasts
 else:
     selected_day_24h = selected_day_choice.replace("24h ngày ", "").strip()
     if st.query_params.get("rp5_day") != selected_day_24h:
         st.query_params["rp5_day"] = selected_day_24h
 
-table_forecasts = filter_forecasts_by_day_24h(filtered_forecasts, selected_day_24h)
+    # Chuyển dd/mm sang YYYY-MM-DD nếu khớp năm hiện tại để lấy dải 24h liền mạch của ngày đó
+    try:
+        day_part, month_part = [int(x) for x in selected_day_24h.split("/")]
+        iso_day_str = f"{now_vn.year:04d}-{month_part:02d}-{day_part:02d}"
+        day_seamless = get_seamless_24h_forecasts(
+            airport_code=airport_code,
+            wind_unit=api_wind_unit,
+            day_str=iso_day_str,
+            now_dt=now_vn,
+            live_forecasts=all_forecasts,
+        )
+        table_forecasts = day_seamless if day_seamless else filter_forecasts_by_day_24h(filtered_forecasts, selected_day_24h)
+    except Exception:
+        table_forecasts = filter_forecasts_by_day_24h(filtered_forecasts, selected_day_24h)
+
 active_horizon_label = f"24h ngày {selected_day_24h}" if selected_day_24h else horizon_label
 
 st.markdown(
@@ -292,10 +345,14 @@ st.markdown(
         cloud_unit=cloud_unit,
         group_filter=table_group,
         selected_day=selected_day_24h,
+        reference_now=now_vn,
     ),
     unsafe_allow_html=True,
 )
-drag_nonce = f"{airport_code}-{horizon_hours}-{selected_day_24h or 'all'}-{wind_unit_label}-{cloud_unit}-{table_group}"
+drag_nonce = (
+    f"{airport_code}-{horizon_hours}-{selected_day_24h or 'all'}-"
+    f"{wind_unit_label}-{cloud_unit}-{table_group}"
+)
 enable_horizontal_drag_scroll("rp5-container", render_nonce=drag_nonce)
 
 st.subheader(f"📈 Biểu đồ Nhiệt độ, Tầm nhìn & Lượng mưa ({active_horizon_label})")
@@ -323,7 +380,9 @@ df_export = pd.DataFrame([
 ])
 
 csv_filename = slugify_airport_filename(
-    selected_airport, airport_code, len(table_forecasts) if selected_day_24h else horizon_hours
+    selected_airport,
+    airport_code,
+    len(table_forecasts) if selected_day_24h else horizon_hours,
 )
 
 st.write("")
