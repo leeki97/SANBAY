@@ -74,6 +74,8 @@ if "selected_airport" not in st.session_state or st.session_state["selected_airp
     st.session_state["selected_airport"] = airport_list[0]
 if "page_section" not in st.session_state:
     st.session_state["page_section"] = "intro"
+if "show_past_hours" not in st.session_state:
+    st.session_state["show_past_hours"] = False
 
 
 # ==============================================================================
@@ -184,7 +186,6 @@ if not all_forecasts:
     st.warning("Không có dữ liệu dự báo hợp lệ.")
     st.stop()
 
-# Lưu lịch sử theo từng giờ (chống ghi trùng mỗi mốc giờ chụp)
 save_forecast_snapshots_once_per_hour(
     forecasts=all_forecasts,
     airport_code=airport_code,
@@ -201,7 +202,6 @@ st.caption(
 horizon_hours = HORIZON_OPTIONS[horizon_label]
 today_str = now_vn.strftime("%Y-%m-%d")
 
-# Dải 24h liền mạch của ngày hôm nay (kết hợp giờ đã qua + giờ hiện tại/sắp tới)
 today_24h_forecasts = get_seamless_24h_forecasts(
     airport_code=airport_code,
     wind_unit=api_wind_unit,
@@ -311,7 +311,6 @@ else:
     if st.query_params.get("rp5_day") != selected_day_24h:
         st.query_params["rp5_day"] = selected_day_24h
 
-    # Chuyển dd/mm sang YYYY-MM-DD nếu khớp năm hiện tại để lấy dải 24h liền mạch của ngày đó
     try:
         day_part, month_part = [int(x) for x in selected_day_24h.split("/")]
         iso_day_str = f"{now_vn.year:04d}-{month_part:02d}-{day_part:02d}"
@@ -327,6 +326,13 @@ else:
         table_forecasts = filter_forecasts_by_day_24h(filtered_forecasts, selected_day_24h)
 
 active_horizon_label = f"24h ngày {selected_day_24h}" if selected_day_24h else horizon_label
+
+col_past_toggle, _ = st.columns([1.5, 3.5])
+with col_past_toggle:
+    past_btn_text = "🙈 Ẩn giờ đã qua" if st.session_state["show_past_hours"] else "🕒 Hiện giờ đã qua"
+    if st.button(past_btn_text, key="btn_toggle_past_hours"):
+        st.session_state["show_past_hours"] = not st.session_state["show_past_hours"]
+        st.rerun()
 
 st.markdown(
     '<div class="legend-strip">'
@@ -346,12 +352,13 @@ st.markdown(
         group_filter=table_group,
         selected_day=selected_day_24h,
         reference_now=now_vn,
+        show_past_hours=st.session_state["show_past_hours"],
     ),
     unsafe_allow_html=True,
 )
 drag_nonce = (
     f"{airport_code}-{horizon_hours}-{selected_day_24h or 'all'}-"
-    f"{wind_unit_label}-{cloud_unit}-{table_group}"
+    f"{wind_unit_label}-{cloud_unit}-{table_group}-{st.session_state['show_past_hours']}"
 )
 enable_horizontal_drag_scroll("rp5-container", render_nonce=drag_nonce)
 
