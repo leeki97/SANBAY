@@ -127,6 +127,7 @@ def render_rp5_horizontal_table(
     group_filter: str = "Tất cả thông số",
     selected_day: str | None = None,
     reference_now: datetime | None = None,
+    show_past_hours: bool = False,
 ) -> str:
     if not forecasts:
         return "<p>Không có dữ liệu hiển thị.</p>"
@@ -134,10 +135,19 @@ def render_rp5_horizontal_table(
     now_local = reference_now or datetime.now(ZoneInfo(TIMEZONE))
     if now_local.tzinfo is None:
         now_local = now_local.replace(tzinfo=ZoneInfo(TIMEZONE))
+    past_cutoff = now_local.replace(minute=0, second=0, microsecond=0)
+
+    display_forecasts = (
+        forecasts
+        if show_past_hours
+        else [fc for fc in forecasts if parse_local_dt(fc.forecast_time) >= past_cutoff]
+    )
+    if not display_forecasts:
+        display_forecasts = forecasts
 
     days_map: Dict[str, List[HourlyForecast]] = {}
     viet_days = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"]
-    for fc in forecasts:
+    for fc in display_forecasts:
         dt = parse_local_dt(fc.forecast_time)
         day_label = f"{viet_days[dt.weekday()]}, {dt.strftime('%d/%m')}"
         days_map.setdefault(day_label, []).append(fc)
@@ -184,11 +194,13 @@ def render_rp5_horizontal_table(
 
     fmt_wind = ".1f" if wind_unit_text == "m/s" else ".0f"
     prev_day_str: str | None = None
-    past_cutoff = now_local.replace(minute=0, second=0, microsecond=0)
+    first_dt = parse_local_dt(display_forecasts[0].forecast_time)
+    first_day_label = f"{viet_days[first_dt.weekday()]}, {first_dt.strftime('%d/%m')}"
 
-    for fc in forecasts:
+    for fc in display_forecasts:
         dt = parse_local_dt(fc.forecast_time)
         curr_day_str = dt.strftime("%d/%m")
+        curr_day_full = f"{viet_days[dt.weekday()]}, {curr_day_str}"
         sep_cls = " day-start-col" if (prev_day_str is not None and curr_day_str != prev_day_str) else ""
         prev_day_str = curr_day_str
 
@@ -220,7 +232,8 @@ def render_rp5_horizontal_table(
 
         hour_badge = '<span class="past-tag">Đã qua</span>' if is_past else ""
         rows_by_key["hour"].append(
-            f'<td class="hour-cell sticky-top-hour {cell_cls}"><div>{dt.strftime("%H:%M")}</div>{hour_badge}</td>'
+            f'<td class="hour-cell sticky-top-hour {cell_cls}" data-day-label="{html.escape(curr_day_full)}">'
+            f'<div>{dt.strftime("%H:%M")}</div>{hour_badge}</td>'
         )
         rows_by_key["icon"].append(f'<td class="{cell_cls}" style="font-size:17px;">{get_weather_icon(fc)}</td>')
         rows_by_key["cloud_hint"].append(
@@ -284,6 +297,11 @@ def render_rp5_horizontal_table(
 
     scoped_css = (
         "<style>"
+        ".rp5-wrapper { position: relative; width: 100%; }"
+        ".rp5-live-day-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; "
+        "padding: 5px 10px; margin-bottom: 6px; background: #eff6ff; border: 1px solid #bfdbfe; "
+        "border-radius: 6px; font-size: 12px; color: #1e3a8a; }"
+        ".rp5-live-day-badge { font-weight: 700; }"
         ".rp5-container { max-height: 620px !important; overflow: auto !important; width: 100% !important; }"
         ".rp5-table { font-size: 12.5px !important; width: max-content !important; min-width: 100% !important; }"
         ".rp5-table th, .rp5-table td { padding: 6px 7px !important; white-space: nowrap !important; }"
@@ -300,11 +318,17 @@ def render_rp5_horizontal_table(
 
     return (
         f"{scoped_css}"
+        '<div class="rp5-wrapper">'
+        '<div class="rp5-live-day-bar">'
+        f'<span>📅 Đang xem ngày: <span class="rp5-live-day-badge">{html.escape(first_day_label)}</span></span>'
+        '<span style="color:#475569;">Tự động cập nhật theo vị trí cuộn ngang</span>'
+        "</div>"
         '<div class="rp5-container">'
         '<table class="rp5-table">'
         f"<thead><tr>{headers_html}</tr></thead>"
         f"<tbody>{body_rows_html}</tbody>"
         "</table>"
+        "</div>"
         "</div>"
     )
 
@@ -318,10 +342,29 @@ def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render
         "const parentDoc = window.parent.document;"
         "const parentWin = window.parent;"
         f"const nonce = '{nonce_safe}';"
+        "function updateVisibleDayBadge(el) {"
+        "const wrapper = el.closest('.rp5-wrapper');"
+        "if (!wrapper) return;"
+        "const badge = wrapper.querySelector('.rp5-live-day-badge');"
+        "if (!badge) return;"
+        "const stickyCol = el.querySelector('.sticky-col');"
+        "const leftOffset = stickyCol ? stickyCol.getBoundingClientRect().right : el.getBoundingClientRect().left;"
+        "const hourCells = el.querySelectorAll('td.hour-cell[data-day-label]');"
+        "for (const cell of hourCells) {"
+        "const rect = cell.getBoundingClientRect();"
+        "if (rect.right > leftOffset + 2) {"
+        "const dLabel = cell.getAttribute('data-day-label');"
+        "if (dLabel && badge.textContent !== dLabel) badge.textContent = dLabel;"
+        "break;"
+        "}"
+        "}"
+        "}"
         "function bindAllContainers() {"
         f"const els = parentDoc.querySelectorAll('.{container_class}');"
         "els.forEach((el) => {"
-        "if (el.dataset.dragNonce === nonce && el.dataset.dragBound === '1') return;"
+        "if (el.dataset.dragNonce === nonce && el.dataset.dragBound === '1') {"
+        "updateVisibleDayBadge(el); return;"
+        "}"
         "el.dataset.dragNonce = nonce;"
         "el.dataset.dragBound = '1';"
         "el.style.cursor = 'grab';"
@@ -339,15 +382,19 @@ def enable_horizontal_drag_scroll(container_class: str = "rp5-container", render
         "if (!moved) return;"
         "e.preventDefault();"
         "el.scrollLeft = scrollLeft - (x - startX) * 1.25;"
+        "updateVisibleDayBadge(el);"
         "};"
         "const onMouseUp = () => {"
         "if (!isDown) return; isDown = false;"
         "el.style.cursor = 'grab'; el.style.removeProperty('user-select');"
+        "updateVisibleDayBadge(el);"
         "setTimeout(() => { moved = false; }, 0);"
         "};"
         "el.addEventListener('mousedown', onMouseDown);"
         "el.addEventListener('mousemove', onMouseMove);"
+        "el.addEventListener('scroll', () => updateVisibleDayBadge(el), { passive: true });"
         "parentWin.addEventListener('mouseup', onMouseUp, { once: false });"
+        "updateVisibleDayBadge(el);"
         "});"
         "}"
         "bindAllContainers();"
