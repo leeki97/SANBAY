@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from datetime import datetime
 from typing import Any, Dict, List
 from zoneinfo import ZoneInfo
@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from airports import TIMEZONE
-from meteorology import HourlyForecast, parse_local_dt
+from meteorology import HourlyForecast, convert_forecast_wind, parse_local_dt
 
 DB_PATH = "weather_history_24h.db"
 _FORECAST_FIELD_NAMES = {f.name for f in fields(HourlyForecast)}
@@ -58,14 +58,14 @@ def save_forecast_snapshots_once_per_hour(
     record_type: str = "snapshot",
     db_path: str = DB_PATH,
 ) -> bool:
-    """Chỉ ghi vào SQLite 1 lần cho mỗi (airport_code, wind_unit, capture_slot_1h)."""
+    """Lưu một bộ dự báo theo km/h cho mỗi sân bay, loại bản ghi và giờ chụp."""
     if not forecasts:
         return False
 
     tz = ZoneInfo(TIMEZONE)
     cap_local = captured_at.astimezone(tz) if captured_at.tzinfo else captured_at.replace(tzinfo=tz)
     capture_slot = cap_local.strftime("%Y-%m-%d %H:00")
-    guard_key = f"_hist_saved_{airport_code}_{wind_unit}_{record_type}_{capture_slot}"
+    guard_key = f"_hist_saved_{airport_code}_{record_type}_{capture_slot}"
 
     if st.session_state.get(guard_key):
         return False
@@ -76,10 +76,12 @@ def save_forecast_snapshots_once_per_hour(
     rows = []
     for fc in forecasts:
         dt_local = parse_local_dt(fc.forecast_time)
+        # Dùng đơn vị do bên gọi truyền để tương thích với các đối tượng cũ.
+        canonical = convert_forecast_wind(replace(fc, wind_unit=wind_unit), "kmh")
         rows.append(
             (
                 airport_code,
-                wind_unit,
+                "kmh",
                 dt_local.strftime("%Y-%m-%d"),
                 fc.forecast_time,
                 int(dt_local.timestamp()),
@@ -87,7 +89,7 @@ def save_forecast_snapshots_once_per_hour(
                 cap_iso,
                 cap_epoch,
                 record_type,
-                json.dumps(asdict(fc), ensure_ascii=False, separators=(",", ":")),
+                json.dumps(asdict(canonical), ensure_ascii=False, separators=(",", ":")),
             )
         )
 
@@ -104,7 +106,7 @@ def save_forecast_snapshots_once_per_hour(
         conn.commit()
 
     st.session_state[guard_key] = True
-    version_key = f"_hist_ver_{airport_code}_{wind_unit}"
+    version_key = f"_hist_ver_{airport_code}"
     st.session_state[version_key] = st.session_state.get(version_key, 0) + 1
     return True
 
@@ -112,7 +114,6 @@ def save_forecast_snapshots_once_per_hour(
 @st.cache_data(ttl=300, show_spinner=False)
 def _query_day_history_cached(
     airport_code: str,
-    wind_unit: str,
     day_str: str,
     now_epoch: int,
     version: int,
@@ -121,15 +122,15 @@ def _query_day_history_cached(
     with sqlite3.connect(db_path) as conn:
         df = pd.read_sql_query(
             """
-            SELECT target_epoch, captured_epoch, record_type, payload_json
+            SELECT target_epoch, captured_epoch, record_type, wind_unit, payload_json
             FROM forecast_snapshots
             WHERE airport_code = ?
-              AND wind_unit = ?
               AND target_day = ?
-            ORDER BY target_epoch ASC, captured_epoch ASC
+            ORDER BY target_epoch ASC, captured_epoch ASC,
+                     CASE WHEN wind_unit = 'kmh' THEN 0 ELSE 1 END, id ASC
             """,
             conn,
-            params=(airport_code, wind_unit, day_str),
+            params=(airport_code, day_str),
         )
 
     if df.empty:
@@ -142,12 +143,18 @@ def _query_day_history_cached(
         obs_snap = grp[grp["record_type"].isin(["observed", "snapshot"])]
         cand = obs_snap if not obs_snap.empty else grp
         best_pos = (cand["captured_epoch"] - int(target_ep)).abs().idxmin()
-        selected_payloads[int(target_ep)] = json.loads(cand.loc[best_pos, "payload_json"])
+        selected = cand.loc[best_pos]
+        selected_payloads[int(target_ep)] = json.loads(selected["payload_json"]) | {
+            "wind_unit": selected["wind_unit"],
+        }
 
     future_df = df[df["target_epoch"] >= now_epoch]
     for target_ep, grp in future_df.groupby("target_epoch", sort=True):
         latest_pos = grp["captured_epoch"].idxmax()
-        selected_payloads[int(target_ep)] = json.loads(grp.loc[latest_pos, "payload_json"])
+        selected = grp.loc[latest_pos]
+        selected_payloads[int(target_ep)] = json.loads(selected["payload_json"]) | {
+            "wind_unit": selected["wind_unit"],
+        }
 
     return selected_payloads
 
@@ -165,11 +172,10 @@ def get_seamless_24h_forecasts(
     now_epoch = int(now_local.timestamp())
     # Làm tròn theo giờ để cache ổn định trong từng giờ xem
     hour_bucket_epoch = int(now_local.replace(minute=0, second=0, microsecond=0).timestamp())
-    version = int(st.session_state.get(f"_hist_ver_{airport_code}_{wind_unit}", 0))
+    version = int(st.session_state.get(f"_hist_ver_{airport_code}", 0))
 
     cached_map = _query_day_history_cached(
         airport_code=airport_code,
-        wind_unit=wind_unit,
         day_str=day_str,
         now_epoch=hour_bucket_epoch,
         version=version,
@@ -177,7 +183,8 @@ def get_seamless_24h_forecasts(
     )
 
     by_epoch: Dict[int, HourlyForecast] = {
-        ep: _dict_to_forecast(payload) for ep, payload in cached_map.items()
+        ep: convert_forecast_wind(_dict_to_forecast(payload), wind_unit)
+        for ep, payload in cached_map.items()
     }
 
     if live_forecasts:
