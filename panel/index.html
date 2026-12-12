@@ -6,8 +6,15 @@
 <b class="brand">SANBAY</b><select id="site" aria-label="Chọn sân bay"></select><span id="clock"></span>
 <button id="home" title="Về giờ hiện tại">Bây giờ</button>
 <button id="open" aria-label="Mở cài đặt và tải dữ liệu"><svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><path d="M2 6h5m4 0h11M2 18h11m4 0h5"/><circle cx="9" cy="6" r="2.4"/><circle cx="15" cy="18" r="2.4"/></svg></button>
-</div></header>
-<main><div id="quota" hidden role="status"></div><div id="loading" role="status">Đang tải dự báo…</div>
+</div>
+<nav id="jumps" aria-label="Đi đến mục" hidden>
+<button data-target="top" aria-current="location">Tổng quan</button>
+<button data-target="synoptic">Hình thế</button>
+<button data-target="hourly">Bảng giờ</button>
+<button data-target="charts">Biểu đồ</button>
+<button data-target="verify">Đối chiếu</button>
+</nav></header>
+<main id="page" tabindex="0" aria-label="Nội dung dự báo"><div id="quota" hidden role="status"></div><div id="loading" role="status">Đang tải dự báo…</div>
 <div hidden id="content"><div id="backup" hidden role="status"></div>
 <div class="line"><span id="updated"></span><button id="legend" aria-label="Chú thích màu">ⓘ Chú thích</button></div>
 <div id="ranges" class="tabs"></div>
@@ -27,17 +34,17 @@
 <p>Các quy tắc thử nghiệm chỉ sàng lọc tín hiệu. Không dùng để kết luận có hoặc không có bão, áp thấp nhiệt đới, vị trí front hay trục rãnh. Cần đối chiếu bản tin chính thức.</p></div></details></section>
 <div class="overview">
 <section><h2>Cực trị <small>trong kỳ đã chọn</small></h2><div id="extremes"></div></section></div>
-<section class="hourly"><div class="line"><h2>Dự báo từng giờ</h2><select id="group" aria-label="Nhóm số liệu"><option>Tổng hợp</option><option>Mưa và dông</option><option>Nhiệt và ẩm</option><option>Mây và gió</option></select></div>
+<section class="hourly" id="hourly"><div class="line"><h2>Dự báo từng giờ</h2><select id="group" aria-label="Nhóm số liệu"><option>Tổng hợp</option><option>Mưa và dông</option><option>Nhiệt và ẩm</option><option>Mây và gió</option></select></div>
 <div id="hint" hidden>Kéo bảng để cuộn, nhấn một giờ để mở chi tiết. Rê chuột trên biểu đồ để đọc từng giờ. <button id="dismiss">Đã hiểu</button></div>
 <div id="table"></div></section>
-<section><h2>Diễn biến theo giờ</h2><div id="types" class="tabs"></div><div id="graph"></div></section>
-<details class="box"><summary>Đối chiếu quan trắc</summary>
+<section id="charts"><h2>Diễn biến theo giờ</h2><div id="types" class="tabs"></div><div id="graph"></div></section>
+<details class="box" id="verify"><summary>Đối chiếu quan trắc</summary>
 <p>Chỉ so sánh với dự báo đã lưu trước hoặc đúng giờ đích trong 24 giờ gần đây. Sai lệch bằng dự báo trừ quan trắc.</p>
 <label>Nạp CSV quan trắc METAR theo giờ Việt Nam <input type="file" id="file" accept=".csv,text/csv"></label>
 <p>Định dạng <button id="sample">Tải mẫu CSV</button> · Chỉ đọc trong trình duyệt. Để trống giá trị thiếu hoặc bị giới hạn.</p>
 <div id="report"></div><div id="comparison"></div></details>
 <details class="box"><summary>Nguồn và phương pháp dự báo</summary><div id="sources"></div></details>
-<footer>SANBAY · Giờ Việt Nam (UTC+7) · Dữ liệu dự báo từ <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Không thay thế bản tin khí tượng hàng không chính thức.</footer>
+<footer>SANBAY · Giờ Việt Nam (UTC+7) · Dữ liệu dự báo từ <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Không thay thế bản tin khí tượng hàng không chính thức.</footer><button id="backTop">↑ Về đầu trang</button>
 </div></main>
 <dialog id="menu"><form method="dialog"><button class="close" aria-label="Đóng">×</button></form><h2>Cài đặt</h2>
 <label>Đơn vị gió<select id="wind"><option>m/s</option><option>km/h</option></select></label>

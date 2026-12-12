@@ -21,7 +21,36 @@ function selectTabs(id,names,active,cb){
  $(id).innerHTML=names.map((s,i)=>`<button class="${i===active?"on":""}" aria-pressed="${i===active}">${s}</button>`).join("");
  [...$(id).children].forEach((el,i)=>el.onclick=()=>cb(i));
 }
+const page=$("page"),nav=$("jumps");
+function goToSection(id){
+ if(id==="top")page.scrollTop=0;
+ else{
+  const section=$(id);
+  if(!section)return;
+  if(id==="verify")section.open=true;
+  page.scrollTop+=section.getBoundingClientRect().top-page.getBoundingClientRect().top-10;
+ }
+ updateJumps();
+}
+function updateJumps(){
+ if(nav.hidden)return;
+ let active="top";
+ const top=page.getBoundingClientRect().top+28;
+ for(const button of nav.children){
+  const target=$(button.dataset.target);
+  if(target&&target.getBoundingClientRect().top<=top)active=target.id;
+ }
+ if(page.scrollHeight>page.clientHeight&&page.scrollTop+page.clientHeight>=page.scrollHeight-2)active="verify";
+ for(const button of nav.children){
+  if(button.dataset.target===active)button.setAttribute("aria-current","location");
+  else button.removeAttribute("aria-current");
+ }
+}
+nav.onclick=e=>{const button=e.target.closest("button");if(button)goToSection(button.dataset.target)};
+$("backTop").onclick=()=>goToSection("top");
+page.addEventListener("scroll",updateJumps,{passive:true});
 function request(code,newAirport=false){
+ nav.hidden=true;
  pending=code;
  $("content").hidden=true;$("loading").hidden=false;$("loading").textContent="Đang tải dự báo…";
  save("site",code);send({code,newAirport});
@@ -37,8 +66,8 @@ window.addEventListener("message",e=>{
  if(pending&&pending!==a.code){$("site").value=pending;return}
  pending="";
  $("site").value=a.code;
- if(a.error){clearInterval(timer);data=null;$("loading").hidden=false;$("loading").innerHTML=esc(a.error)+' <button id="retry">Thử lại</button>';$("retry").onclick=()=>request(a.code,true);$("content").hidden=true;return}
- if(data?.code!==a.code){day="";archiveObs={};$("file").value="";$("report").textContent="";$("past").checked=false;window.scrollTo(0,0)}
+ if(a.error){nav.hidden=true;clearInterval(timer);data=null;$("loading").hidden=false;$("loading").innerHTML=esc(a.error)+' <button id="retry">Thử lại</button>';$("retry").onclick=()=>request(a.code,true);$("content").hidden=true;return}
+ if(data?.code!==a.code){day="";archiveObs={};$("file").value="";$("report").textContent="";$("past").checked=false;$("page").scrollTop=0}
  const preserve=data?.code===a.code&&current===a.now.slice(0,13)+":00";
  data=a;current=a.now.slice(0,13)+":00";
  $("loading").hidden=true;$("content").hidden=false;
@@ -52,7 +81,7 @@ window.addEventListener("message",e=>{
  $("clock").textContent="Giờ VN "+full(a.now);
  $("docs").hidden=!a.docs;
  $("hint").hidden=pref("hint","yes")==="no";
- refresh(preserve);clearInterval(timer);
+ nav.hidden=false;refresh(preserve);updateJumps();clearInterval(timer);
  $("gridStamp").hidden=!a.gridStamp;
  $("gridStamp").textContent=a.gridStamp||"";
  timer=setInterval(()=>{if(!document.hidden&&!pending)send({code:data.code})},300000);
@@ -64,7 +93,7 @@ $("colors").innerHTML=["Dưới 500 m","500 đến dưới 1.000 m","1 đến d�
 $("dismiss").onclick=()=>{$("hint").hidden=true;save("hint","no")};
 $("docs").onclick=()=>{$("menu").close();send({docs:true})};
 $("reload").onclick=()=>{$("menu").close();request($("site").value,true)};
-$("home").onclick=()=>{if(!data||pending)return;day="";$("past").checked=false;refresh();$("table").scrollTop=0;window.scrollTo({top:0,behavior:"smooth"})};
+$("home").onclick=()=>{if(!data||pending)return;day="";$("past").checked=false;refresh();$("table").scrollTop=0;goToSection("top")};
 for(const k of ["wind","cloud"]){
  $(k).value=pref(k,$(k).value);
  $(k).onchange=()=>{save(k,$(k).value);if(data)refresh(true)};

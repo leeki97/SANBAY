@@ -1,6 +1,6 @@
 *{box-sizing:border-box}body{margin:0;background:#f1f5f8;color:#15314a;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 :root{--ink:#13344b;--muted:#536b7c;--teal:#006e70;--line:#dce6ec}
-header{background:#10344b;position:sticky;top:0;z-index:10;color:white}
+header{background:#10344b;color:white}
 .bar,main{max-width:1220px;margin:auto;padding:0 18px}.bar,.line,.tabs,.pair{display:flex;align-items:center;gap:10px}.line,.pair{justify-content:space-between}
 .bar{height:62px}.logo{width:28px;transform:rotate(35deg);color:#75e3d2}.brand{letter-spacing:2px;margin-right:14px}
 #clock{margin-left:auto;font-size:13px}button,select,input{font:inherit;cursor:pointer;accent-color:var(--teal)}
@@ -126,3 +126,23 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 .phaseList time{color:#006e70;font-weight:650}
 .slotSummary{padding:12px 0}.slotSummary>b{font-size:15px;color:#006e70}
 .slotSummary p{margin:4px 0;color:#173c54}
+
+/* Streamlit may disable document scrolling inside its component iframe. */
+html,body{height:100%;overflow:hidden}
+body{display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
+#page{height:100%;max-width:none;margin:0;width:100%;min-width:0;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;scroll-padding-block:10px;overflow-wrap:anywhere;padding-bottom:calc(88px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
+#page:focus-visible{outline:2px solid #007776;outline-offset:-2px}
+#jumps:not([hidden]){display:flex;gap:4px;max-width:1220px;margin:auto;padding:0 18px 5px}
+#jumps button{min-height:32px;background:transparent;border:0;border-radius:6px;font-size:13px;color:#d1e5ec;padding:5px 14px}
+#jumps button:hover,#jumps button[aria-current]{color:#fff;background:#22516a;box-shadow:inset 0 -2px #71e4cd}
+#backTop{display:block;margin:0 auto;color:#006e70}
+#table{max-height:min(52vh,520px);max-height:min(52dvh,520px)}
+@media(max-width:640px){
+ #jumps:not([hidden]){gap:0;padding:0 4px 4px}
+ #jumps button{flex:1;min-width:0;white-space:nowrap;font-size:clamp(10px,3.1vw,13px);padding:4px 0}
+}
+@media(max-height:470px){
+ .bar{height:46px}
+ #jumps button{min-height:28px;padding-block:2px}
+}
+#content,#loading,#quota{max-width:1184px;margin-inline:auto}
