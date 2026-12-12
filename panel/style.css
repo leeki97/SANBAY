@@ -83,3 +83,8 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 #backup{padding:10px;background:#fff3cb;border-radius:8px;color:#723e08}#loading{padding:12px}
 
 #quota{background:#fff2d7;color:#754304;padding:12px;border-radius:10px;margin:10px auto}#fetchRegion{margin-top:8px}button:disabled{cursor:wait}
+.matrix{display:grid;grid-template-columns:32px repeat(5,minmax(0,1fr));gap:3px;align-items:center;max-width:520px;margin:10px auto}
+.matrix button{padding:2px;font-size:clamp(11px,3vw,14px);color:#245574;background:#edf6fc}
+.matrix button.near{border:2px solid #007671}
+.matrix button[aria-pressed=true]{background:#00675f;color:white}
+.matrix small{font-size:11px}

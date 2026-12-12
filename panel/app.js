@@ -32,7 +32,7 @@ function showPause(info){
   for(const id of ["retry","again","reload","fetchRegion"]){
    const button=$(id);if(button)button.disabled=n>0;
   }
-  $("scan").disabled=n>0||gridPending;
+
   box.hidden=n<=0;
   if(n<=0){clearInterval(pauseTimer);return}
   box.textContent=(info.server?"Open-Meteo yêu cầu chờ":"SANBAY tạm nghỉ sau lỗi 429, chưa rõ giờ mở hạn mức")+
@@ -57,7 +57,7 @@ window.addEventListener("message",e=>{
  if(pending&&pending!==a.code){$("site").value=pending;return}
  pending="";
  $("site").value=a.code;
- if(a.error){clearInterval(timer);data=null;gridPending=false;$("loading").hidden=false;$("loading").innerHTML=esc(a.error)+' <button id="retry">Thử lại</button>';$("retry").onclick=()=>request(a.code);$("content").hidden=true;showPause(a.pause);return}
+ if(a.error){clearInterval(timer);data=null;$("loading").hidden=false;$("loading").innerHTML=esc(a.error)+' <button id="retry">Thử lại</button>';$("retry").onclick=()=>request(a.code);$("content").hidden=true;showPause(a.pause);return}
  if(data?.code!==a.code){day="";archiveObs={};$("file").value="";$("report").textContent="";$("past").checked=false;window.scrollTo(0,0)}
  const preserve=data?.code===a.code&&current===a.now.slice(0,13)+":00";
  data=a;current=a.now.slice(0,13)+":00";
@@ -79,7 +79,7 @@ window.addEventListener("message",e=>{
   send({code:a.code,regional:a.regionalKey});
  };
  showPause(a.pause);
- timer=setInterval(()=>{if(!document.hidden&&!pending&&!paused()&&!gridPending)send({code:data.code})},300000);
+ timer=setInterval(()=>{if(!document.hidden&&!pending&&!paused())send({code:data.code})},300000);
 });
 $("site").onchange=()=>request($("site").value);
 $("open").onclick=()=>$("menu").showModal();

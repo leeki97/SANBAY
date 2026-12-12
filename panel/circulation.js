@@ -1,21 +1,8 @@
 "use strict";
-let gridPending=false;
 function renderGrid(){
- const grid=data.circulation;
- const el=$("scan"),status=$("scanStatus"),panel=$("gridPanel");
- el.disabled=!!(paused()||data.backup||gridPending);
- if(data.backup){panel.hidden=true;el.hidden=true;status.textContent="Bản lưu chỉ gồm dự báo tại sân bay.";return}
- if(!gridPending)status.textContent="Lưới IFS 212 điểm · Các mốc 00, 06, 12, 18 giờ Việt Nam.";
- el.onclick=()=>{
-  gridPending=true;el.disabled=true;status.textContent="Đang tải trường IFS khu vực. Bạn vẫn có thể xem bảng dự báo.";
-  send({code:data.code,scan:true});
- };
- if(!grid){
-  panel.hidden=true;el.hidden=false;
-  if(data.gridError){gridPending=false;el.disabled=paused();status.textContent="Chưa tải được lưới. "+data.gridError}
-  return;
- }
- gridPending=false;el.hidden=true;
+ const grid=data.circulation,status=$("scanStatus"),panel=$("gridPanel");
+ $("regionalPanel").hidden=!grid;
+ if(!grid)return;
  const frame=$("frame"),previous=frame.value;
  const times=view.map(r=>r.stamp).filter(t=>t>=current&&grid[t]);
  if(!times.length){
@@ -35,8 +22,6 @@ function renderGrid(){
    '<details class="signal"><summary><span class="sc'+state+'">'+(state===1?"Có dấu hiệu":state===0?"Chưa đạt":"Thiếu dữ liệu")+'</span>'+esc(name)+'</summary><p>'+esc(why||"Thiếu trường khí tượng, điểm lưới hoặc mốc trước để so sánh.")+'</p></details>').join("")||"<p>Chưa có tín hiệu đủ điều kiện.</p>")+'</div>';
   };
   const site=data.sites[data.code],p=f.profile;
-  const distance=pt=>Math.round(Math.hypot((pt[0]-site.lat)*111,(pt[1]-site.lon)*111*Math.cos(site.lat*Math.PI/180)));
-  const nearest=yes.filter(q=>checks.indexOf(q)<f.split&&q[3].some(pt=>distance(pt)<=250));
   const prev=grid[new Date(Date.parse(frame.value+"Z")-21600000).toISOString().slice(0,16)];
   let trend="";
   if(prev){
@@ -58,21 +43,29 @@ function renderGrid(){
    if(ok(p["z"+l]))components.push("Z "+fmt(p["z"+l])+" m");
    return '<div class="synrow"><b>'+l+' hPa</b><span>'+(components.join(" · ")||"—")+'</span></div>';
   }).join("");
-  $("scanText").innerHTML='<p class="synreason">'+(nearest.length?"Tín hiệu có điểm lưới trong vòng 250 km quanh "+esc(site.name)+" gồm "+nearest.map(q=>esc(q[0])).join(", ")+".":"Chưa thấy tín hiệu vùng đạt tiêu chí trong vòng 250 km quanh "+esc(site.name)+".")+" Khoảng cách chỉ dùng để lọc vị trí.</p>";
-  $("reports").innerHTML=trend+'<div class="synbody">'+group("Trên lưới khu vực",checks.slice(0,f.split))+group("Gần "+esc(site.name),checks.slice(f.split))+'</div>'+
-   '<details class="synHelp"><summary>Gió và nhiệt ẩm · '+(f.atSite?"IFS tại sân bay":loc(f.point)+" · cách sân bay "+distance(f.point)+" km")+'</summary>'+profile+'</details>';
-  const points=f.grid,min=Math.min(...points.map(t=>t[2])),max=Math.max(...points.map(t=>t[2]));
-  const dot=([y,x,v,d,s],i)=>{
-   const hue=25+(v-min)/Math.max(1,max-min)*186;
-   const selected=y===f.point[0]&&x===f.point[1];
-   return `<g data-i="${i}" transform="translate(${(x-90)*10+30},${(40-y)*10+18})"><circle r="8" fill="hsl(${hue} 72% 77%)" stroke="${selected?"#102f47":"#fff"}" stroke-width="${selected?2:0.5}"/>${ok(d)&&s>0?`<path transform="rotate(${d+180})" d="M0 6V-5M-3 -1L0 -5L3 -1" fill="none" stroke="#183e53" stroke-width="1.5"/>`:""}<title>${loc([y,x])} · ${v} hPa</title></g>`;
+  const bounds=f.corners;
+  const region=bounds[0][0]+"–"+bounds[3][0]+"°B, "+bounds[0][1]+"–"+bounds[3][1]+"°Đ";
+  $("scanText").textContent="Ô chứa "+site.name+" · "+region+". Lưới dùng chung, cập nhật theo chu kỳ 12 giờ.";
+  if(f.blocked?.length)$("scanText").textContent+=" Địa hình hạn chế số liệu tầng thấp tại "+f.blocked.join(", ")+".";
+  $("reports").innerHTML=trend+'<div class="synbody">'+group("Toàn lưới",checks.slice(0,f.split))+group("Ô chứa sân bay",checks.slice(f.split))+'</div>'+
+    '<details class="synHelp"><summary>Gió và nhiệt ẩm trung bình · '+region+'</summary>'+profile+'</details>';
+  const ys=[26,21,16,11,6],xs=[96,101,106,111,116];
+  const matrixEl=$("field");
+  matrixEl.innerHTML='<div class="matrix"><small>°B/°Đ</small>'+xs.map(x=>"<small>"+x+"°</small>").join("")+
+   ys.map(y=>"<small>"+y+"°</small>"+xs.map(x=>{
+    const i=f.grid.findIndex(p=>p[0]===y&&p[1]===x);
+    if(i<0)return "<span>—</span>";
+    const focus=bounds.some(pt=>pt[0]===y&&pt[1]===x);
+    return `<button data-idx="${i}" class="${focus?"near":""}" aria-label="${loc([y,x])}">${numVN(f.grid[i][2],0)}</button>`;
+   }).join("")).join("")+"</div>";
+  const select=btn=>{
+   if(!btn)return;
+   matrixEl.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b===btn));
+   const [y,x,p,d,s]=f.grid[+btn.dataset.idx];
+   $("readGrid").textContent=loc([y,x])+" · "+numVN(p)+" hPa · Gió 850 hPa "+(ok(d)&&ok(s)?fmt(d)+"° / "+numVN(wind(s*3.6))+" "+wu():"—");
   };
-  const axis=[0,10,20,30,40].map(k=>`<text x="0" y="${421-k*10}">${k}°</text><text x="${30+10*k}" y="442" text-anchor="middle">${90+k}°Đ</text>`).join("");
-  $("field").innerHTML='<svg viewBox="0 0 454 450" aria-label="Điểm mẫu IFS theo vĩ độ Bắc, kinh độ Đông">'+axis+points.map(dot).join("")+'</svg><small>Áp suất quy về mực biển '+numVN(min)+" – "+numVN(max)+" hPa</small>";
-  const read=([y,x,v,d,s])=>$("readGrid").textContent=loc([y,x])+" · "+numVN(v)+" hPa · Gió 850 hPa "+(ok(d)&&ok(s)?fmt(d)+"° / "+numVN(wind(s*3.6))+" "+wu():"—");
-  const near=points.find(pt=>pt[0]===f.point[0]&&pt[1]===f.point[1]);
-  if(near)read(near);else $("readGrid").textContent="Thiếu điểm gần sân bay.";
-  $("field").onclick=e=>{const a=e.target.closest("g[data-i]");if(a)read(points[+a.dataset.i])};
+  matrixEl.onclick=e=>select(e.target.closest("button"));
+  select(matrixEl.querySelector(".near")||matrixEl.querySelector("button"));
  }
  frame.onchange=draw;$("every").onchange=draw;draw();
 }

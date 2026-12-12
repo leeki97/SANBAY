@@ -43,7 +43,7 @@ function synStats(rs){
  else if(has(dp,1.5))signals.push("Khí áp tăng so với hôm trước");
  if(together>=Math.max(2,minimum))signals.push("Hội tụ và nâng trong lớp ẩm 700 hPa");
  if(!signals.length&&f.dir)signals.push("Gió "+f.dir+" ở 850 hPa");
- if(!signals.length)signals.push(ok(p)?"Trường áp quanh sân bay":"Chưa đủ dữ liệu vùng");
+ if(!signals.length)signals.push(ok(p)?"Trường áp khu vực":"Chưa đủ dữ liệu vùng");
  if(moist)signals.push(deep?"Ẩm ở cả 850 và 700 hPa":ok(mid)&&mid<60?"Tầng thấp ẩm, tầng giữa khô hơn":"Tầng thấp ẩm");
  return {p,dp,t,dt,f,f7,f5,ns,ew,rh,mid,w,conv,z,dz,together,title:signals.join(" · "),count:points.filter(q=>ok(q.p)).length};
 }
@@ -129,14 +129,14 @@ function renderSynoptic(){
  const first=days.has(active)?active:days.keys().next().value;
  const dayRows=[...days].map(([d,rs])=>({d,rs,q:synStats(rs)}));
  const coverage=dayRows.reduce((s,x)=>s+x.q.count,0),total=dayRows.reduce((s,x)=>s+x.rs.length,0);
- const status=data.regionalKey?"Chưa tải trường IFS khu vực. Đang hiển thị dự báo tại sân bay.":data.regionalError?"Hình thế khu vực · "+data.regionalError:coverage?"ECMWF IFS 0,25° · "+coverage+"/"+total+" giờ có áp suất · Chỉ tính giờ dự báo":"Thiếu trường IFS khu vực. Chỉ hiển thị dự báo tại sân bay.";
+ const status=data.regionalError?"Hình thế khu vực · "+data.regionalError:data.regionalKey?"Đang dùng dự báo tại sân bay. Mở hình thế để xem thêm các tầng khí quyển.":coverage?"ECMWF IFS 0,25° · "+coverage+"/"+total+" giờ có áp suất · Chỉ tính giờ dự báo":"Thiếu trường IFS khu vực. Chỉ hiển thị dự báo tại sân bay.";
  box.innerHTML='<p class="synstatus">'+status+'</p>'+dayRows.map(({d,rs,q})=>{
   const v=extreme("v",-1,rs);
   return `<details class="synDay" name="synDay" data-day="${d}" ${d===first?"open":""}>
   <summary><span>${date(d)}<small>${synRange(rs)}</small></span><strong>${q.title}</strong><span>${v?badge(v).replace(".",","):"—"}<small>Thấp nhất</small></span></summary>
-  <p class="synreason">${interpretation(rs,q)}</p><div class="synbody"><div class="synfields"><h3>Hoàn lưu và khí áp trung bình</h3>${synEvidence(rs,q)}</div>
+  <p class="synreason">${interpretation(rs,q)}</p><div class="synbody"><div class="synfields"><h3>Hoàn lưu trung bình ô lưới</h3>${synEvidence(rs,q)}</div>
   <div><h3>Tác động tại ${esc(data.sites[data.code].name)}</h3><p>${synImpact(rs)}</p><h3>Diễn biến · Tầm nhìn thấp nhất</h3>${synWindows(rs)}</div></div></details>`;
- }).join("")+`<details class="synHelp"><summary>Căn cứ và giới hạn nhận định</summary><p>IFS tại sân bay và bốn điểm cách 2° về Bắc, Nam, Đông, Tây. So sánh áp suất đã quy về mực biển. Xu thế dùng cùng giờ cách 24 giờ. Mỗi trị số trung bình cần ít nhất một nửa số mốc trong khoảng. Mực khí áp nằm dưới địa hình mô hình được bỏ qua.</p>
+ }).join("")+`<details class="synHelp"><summary>Căn cứ và giới hạn nhận định</summary><p>IFS dùng chung 25 điểm. Hoàn lưu tại khu vực là trung bình của bốn góc ô 5° chứa sân bay. Thiếu góc nào thì bỏ trường đó trong giờ tương ứng. So sánh áp suất đã quy về mực biển. Xu thế dùng cùng giờ cách 24 giờ. Mỗi trị số trung bình cần ít nhất một nửa số mốc trong khoảng. Mực khí áp nằm dưới địa hình mô hình được bỏ qua.</p>
  <p>Hội tụ ngang 700 hPa ước lượng từ chênh lệch gió giữa bốn điểm. Giờ ẩm và nâng được tính khi RH ≥70%, dòng lên ≥0,03 m/s và hội tụ ≥0,5 × 10⁻⁵ s⁻¹ cùng xuất hiện. Dấu hiệu không khí lạnh cần áp tăng ≥1,5 hPa, phía Bắc cao hơn phía Nam ≥1 hPa, nhiệt độ 850 hPa giảm ≥1,5°C và gió Bắc hoặc Đông Bắc ở mực này.</p>
- <p>Đây là các tiêu chí thử nghiệm. Năm điểm chưa đủ xác định vị trí front, trục rãnh, tâm áp hay dải hội tụ nhiệt đới. Địa hình có thể ảnh hưởng chênh lệch áp suất. Tác động tại sân bay lấy từ bảng dự báo từng giờ. Cần đối chiếu bản đồ synop và bản tin chính thức, nhất là ở hạn xa.</p></details>`;
+ <p>Đây là các tiêu chí thử nghiệm. Lưới thưa chưa đủ xác định vị trí front, trục rãnh, tâm áp hay dải hội tụ nhiệt đới. Địa hình có thể ảnh hưởng chênh lệch áp suất. Tác động tại sân bay lấy từ bảng dự báo từng giờ. Cần đối chiếu bản đồ synop và bản tin chính thức, nhất là ở hạn xa.</p></details>`;
 }

@@ -16,14 +16,13 @@
 <div id="scope"></div>
 <div id="summary"></div>
 <section id="synoptic"><div class="line"><h2>Dự báo hình thế</h2><small id="period"></small></div>
-<button id="fetchRegion" hidden>Xem hình thế quanh sân bay</button><div id="regionalPanel">
-<div class="line"><strong>Nhận diện hoàn lưu khu vực</strong><button id="scan">Quét hình thế</button></div>
-<p id="scanStatus" role="status">Lưới IFS 212 điểm · Các mốc 00, 06, 12, 18 giờ Việt Nam.</p>
+<button id="fetchRegion" hidden>Xem hình thế · 25 điểm dùng chung</button><div id="regionalPanel" hidden>
+<strong>Hình thế khu vực</strong><p id="scanStatus" role="status"></p>
 <div id="gridPanel" hidden><div class="line"><select id="frame" aria-label="Mốc phân tích"></select><label><input type="checkbox" id="every"> Xem mọi tiêu chí</label></div>
 <div id="scanText"></div><div id="reports"></div>
-<details id="gridDetails"><summary>Lưới khí áp và gió 850 hPa</summary>
+<details id="gridDetails"><summary>Lưới 25 điểm · Khí áp và gió 850 hPa</summary>
 <div id="field"></div><p id="readGrid"></p>
-<p>Chạm điểm để xem số liệu. Màu cam là áp thấp hơn, xanh là áp cao hơn trong cùng mốc. Mũi tên chỉ chiều gió thổi tới. Vòng đen đánh dấu điểm lưới gần sân bay.</p></details>
+<p>Các số trong lưới là khí áp quy về mực biển (hPa). Bốn ô có viền đậm bao quanh sân bay. Chạm từng điểm để xem gió 850 hPa.</p></details>
 <p>Các quy tắc thử nghiệm chỉ sàng lọc tín hiệu. Không dùng để kết luận có hoặc không có bão, áp thấp nhiệt đới, vị trí front hay trục rãnh. Cần đối chiếu bản tin chính thức.</p></div></div>
 <div id="outlook"></div></section>
 <div class="overview">
