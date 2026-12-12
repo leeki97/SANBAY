@@ -129,7 +129,7 @@ function renderSynoptic(){
  const first=days.has(active)?active:days.keys().next().value;
  const dayRows=[...days].map(([d,rs])=>({d,rs,q:synStats(rs)}));
  const coverage=dayRows.reduce((s,x)=>s+x.q.count,0),total=dayRows.reduce((s,x)=>s+x.rs.length,0);
- const status=data.regionalError?"Hình thế khu vực · "+data.regionalError:data.regionalKey?"Đang dùng dự báo tại sân bay. Mở hình thế để xem thêm các tầng khí quyển.":coverage?"ECMWF IFS 0,25° · "+coverage+"/"+total+" giờ có áp suất · Chỉ tính giờ dự báo":"Thiếu trường IFS khu vực. Chỉ hiển thị dự báo tại sân bay.";
+ const status=data.regionalError?"Hình thế khu vực · "+data.regionalError:data.regionalKey&&!data.regional?"Đang dùng dự báo tại sân bay. Mở hình thế để xem thêm các tầng khí quyển.":coverage?"ECMWF IFS 0,25° · "+coverage+"/"+total+" giờ có áp suất · Chỉ tính giờ dự báo":"Thiếu trường IFS khu vực. Chỉ hiển thị dự báo tại sân bay.";
  box.innerHTML='<p class="synstatus">'+status+'</p>'+dayRows.map(({d,rs,q})=>{
   const v=extreme("v",-1,rs);
   return `<details class="synDay" name="synDay" data-day="${d}" ${d===first?"open":""}>

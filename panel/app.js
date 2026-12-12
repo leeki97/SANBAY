@@ -21,30 +21,10 @@ function selectTabs(id,names,active,cb){
  $(id).innerHTML=names.map((s,i)=>`<button class="${i===active?"on":""}" aria-pressed="${i===active}">${s}</button>`).join("");
  [...$(id).children].forEach((el,i)=>el.onclick=()=>cb(i));
 }
-let pauseTimer, pauseUntil=0;
-function paused(){return Date.now()<pauseUntil}
-function showPause(info){
- clearInterval(pauseTimer);
- pauseUntil=Date.now()+(info?.seconds||0)*1000;
- const box=$("quota");
- function tick(){
-  const n=Math.ceil((pauseUntil-Date.now())/1000);
-  for(const id of ["retry","again","reload","fetchRegion"]){
-   const button=$(id);if(button)button.disabled=n>0;
-  }
-
-  box.hidden=n<=0;
-  if(n<=0){clearInterval(pauseTimer);return}
-  box.textContent=(info.server?"Open-Meteo yêu cầu chờ":"SANBAY tạm nghỉ sau lỗi 429, chưa rõ giờ mở hạn mức")+
-   " · Có thể thử lại sau "+Math.floor(n/60)+" phút "+(n%60)+" giây.";
- }
- tick();
- if(paused())pauseTimer=setInterval(tick,1000);
-}
-function request(code){
+function request(code,newAirport=false){
  pending=code;
  $("content").hidden=true;$("loading").hidden=false;$("loading").textContent="Đang tải dự báo…";
- save("site",code);send({code});
+ save("site",code);send({code,newAirport});
 }
 window.addEventListener("message",e=>{
  if(e.source!==parent||e.data.type!=="streamlit:render")return;
@@ -57,29 +37,25 @@ window.addEventListener("message",e=>{
  if(pending&&pending!==a.code){$("site").value=pending;return}
  pending="";
  $("site").value=a.code;
- if(a.error){clearInterval(timer);data=null;$("loading").hidden=false;$("loading").innerHTML=esc(a.error)+' <button id="retry">Thử lại</button>';$("retry").onclick=()=>request(a.code);$("content").hidden=true;showPause(a.pause);return}
+ if(a.error){clearInterval(timer);data=null;$("loading").hidden=false;$("loading").innerHTML=esc(a.error)+' <button id="retry">Thử lại</button>';$("retry").onclick=()=>request(a.code,true);$("content").hidden=true;return}
  if(data?.code!==a.code){day="";archiveObs={};$("file").value="";$("report").textContent="";$("past").checked=false;window.scrollTo(0,0)}
  const preserve=data?.code===a.code&&current===a.now.slice(0,13)+":00";
  data=a;current=a.now.slice(0,13)+":00";
  $("loading").hidden=true;$("content").hidden=false;
- $("backup").hidden=!a.backup;
+ $("backup").hidden=!(a.backup||a.airportMessage);
+ $("backup").textContent=a.airportMessage||"";
  if(a.backup){
   $("backup").innerHTML=esc(a.backup)+" Đang dùng bản lưu lúc "+esc(a.updated)+" (UTC+7). "+'<button id="again">Thử lại</button>';
-  $("again").onclick=()=>request(a.code);
+  $("again").onclick=()=>request(a.code,true);
  }
- $("updated").textContent=(a.backup?"Lưu lúc ":"Cập nhật ")+a.updated.replace(/\/\d{4}$/,"")+" · UTC+7";
+ $("updated").textContent=(a.backup||a.savedAirport?"Bản lưu ":"Cập nhật ")+a.updated.replace(/\/\d{4}$/,"")+" · UTC+7";
  $("clock").textContent="Giờ VN "+full(a.now);
  $("docs").hidden=!a.docs;
  $("hint").hidden=pref("hint","yes")==="no";
  refresh(preserve);clearInterval(timer);
- $("fetchRegion").hidden=!a.regionalKey||!!a.backup;
- $("fetchRegion").onclick=()=>{
-  $("fetchRegion").disabled=true;
-  $("outlook").textContent="Đang tải trường khí tượng trên cao…";
-  send({code:a.code,regional:a.regionalKey});
- };
- showPause(a.pause);
- timer=setInterval(()=>{if(!document.hidden&&!pending&&!paused())send({code:data.code})},300000);
+ $("gridStamp").hidden=!a.gridStamp;
+ $("gridStamp").textContent=a.gridStamp||"";
+ timer=setInterval(()=>{if(!document.hidden&&!pending)send({code:data.code})},300000);
 });
 $("site").onchange=()=>request($("site").value);
 $("open").onclick=()=>$("menu").showModal();
@@ -87,7 +63,7 @@ $("legend").onclick=()=>$("key").showModal();
 $("colors").innerHTML=["Dưới 500 m","500 đến dưới 1.000 m","1 đến dưới 3 km","3 đến dưới 5 km","5 đến dưới 10 km","Từ 10 km"].map((v,i)=>`<p><span class="badge v${i}">${v}</span></p>`).join("");
 $("dismiss").onclick=()=>{$("hint").hidden=true;save("hint","no")};
 $("docs").onclick=()=>{$("menu").close();send({docs:true})};
-$("reload").onclick=()=>{$("menu").close();request($("site").value)};
+$("reload").onclick=()=>{$("menu").close();request($("site").value,true)};
 $("home").onclick=()=>{if(!data||pending)return;day="";$("past").checked=false;refresh();$("table").scrollTop=0;window.scrollTo({top:0,behavior:"smooth"})};
 for(const k of ["wind","cloud"]){
  $(k).value=pref(k,$(k).value);

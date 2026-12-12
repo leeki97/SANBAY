@@ -16,7 +16,7 @@
 <div id="scope"></div>
 <div id="summary"></div>
 <section id="synoptic"><div class="line"><h2>Dự báo hình thế</h2><small id="period"></small></div>
-<button id="fetchRegion" hidden>Xem hình thế · 25 điểm dùng chung</button><div id="regionalPanel" hidden>
+<p id="gridStamp" hidden></p><div id="regionalPanel" hidden>
 <strong>Hình thế khu vực</strong><p id="scanStatus" role="status"></p>
 <div id="gridPanel" hidden><div class="line"><select id="frame" aria-label="Mốc phân tích"></select><label><input type="checkbox" id="every"> Xem mọi tiêu chí</label></div>
 <div id="scanText"></div><div id="reports"></div>
@@ -43,7 +43,7 @@
 <label>Đơn vị gió<select id="wind"><option>m/s</option><option>km/h</option></select></label>
 <label>Độ cao mây<select id="cloud"><option>m</option><option>ft</option></select></label>
 <button id="csv">Tải CSV theo khoảng đã chọn</button><button id="docs" hidden>Khí tượng Không quân</button>
-<button id="reload">Tải lại dự báo</button></dialog>
+<button id="reload">Đọc lại từ kho</button></dialog>
 <dialog id="key"><form method="dialog"><button class="close" aria-label="Đóng">×</button></form>
 <h2>Tầm nhìn</h2><div id="colors"></div><p>Màu hỗ trợ đọc số liệu, không phải tiêu chuẩn khai thác bay. Mũi tên so với giờ liền trước. Dấu — là thiếu dữ liệu.</p></dialog>
 <script src="circulation.js"></script><script src="synoptic.js"></script><script src="chart.js"></script><script src="app.js"></script></body></html>

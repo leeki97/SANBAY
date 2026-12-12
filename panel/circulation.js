@@ -45,7 +45,7 @@ function renderGrid(){
   }).join("");
   const bounds=f.corners;
   const region=bounds[0][0]+"–"+bounds[3][0]+"°B, "+bounds[0][1]+"–"+bounds[3][1]+"°Đ";
-  $("scanText").textContent="Ô chứa "+site.name+" · "+region+". Lưới dùng chung, cập nhật theo chu kỳ 12 giờ.";
+  $("scanText").textContent="Ô chứa "+site.name+" · "+region+". Lưới dùng chung cho 22 sân bay.";
   if(f.blocked?.length)$("scanText").textContent+=" Địa hình hạn chế số liệu tầng thấp tại "+f.blocked.join(", ")+".";
   $("reports").innerHTML=trend+'<div class="synbody">'+group("Toàn lưới",checks.slice(0,f.split))+group("Ô chứa sân bay",checks.slice(f.split))+'</div>'+
     '<details class="synHelp"><summary>Gió và nhiệt ẩm trung bình · '+region+'</summary>'+profile+'</details>';
