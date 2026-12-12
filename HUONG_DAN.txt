@@ -1,4 +1,4 @@
-BẢN NHẬN DIỆN HOÀN LƯU • Xem NHAN_DIEN_HINH_THE.txt để cập nhật.
+BẢN 25 ĐIỂM DÙNG CHUNG • Xem NHAN_DIEN_HINH_THE.txt để cập nhật.
 
 SANBAY | Giao diện dự báo theo giờ
 
@@ -63,14 +63,13 @@ Kiểm tra chức năng không xác nhận độ chính xác dự báo thực t�
 Không dùng thay thế bản tin khí tượng hàng không chính thức.
 
 DỰ BÁO HÌNH THẾ
-Nếu đã dùng SANBAY_GIAO_DIEN, cập nhật app.py, synoptic.py, circulation.py và cả thư mục
-panel rồi khởi động lại. Giữ lại cơ sở dữ liệu lịch sử và cấu hình sân bay.
+Nếu đã dùng SANBAY_GIAO_DIEN, dùng gói đầy đủ rồi khởi động lại. Giữ lại cơ sở dữ liệu lịch sử và cấu hình sân bay.
 Chọn ngày để xem chênh áp, gió, nhiệt, ẩm và chuyển động thẳng đứng.
 Các khoảng 6 giờ dùng giờ Việt Nam. Khi xem một phần ngày, các trị số chỉ
 tính cho những giờ nằm trong khoảng đã chọn. Các mốc quá khứ bị loại
 khỏi phân tích hình thế. Trị số chưa đủ dữ liệu không được ngoại suy.
-Phần vùng dùng một truy vấn bổ sung Open-Meteo ECMWF IFS 0,25° gồm năm
-điểm, lưu đệm theo chu kỳ. Truy vấn có thể tăng thời gian tải. Nếu lỗi,
+Phần vùng dùng một truy vấn bổ sung Open-Meteo ECMWF IFS 0,25° gồm 25
+điểm, lưu đệm theo chu kỳ 12 giờ. Truy vấn có thể tăng thời gian tải. Nếu lỗi,
 phần tác động sân bay vẫn hoạt động. Hệ số dự báo cũ không thay đổi.
 Giá trị trung bình gió gồm tốc độ trung bình và hướng trung bình tròn.
 Chênh áp và hội tụ được tính trên từng giờ trước khi lấy trung bình.

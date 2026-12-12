@@ -1,22 +1,13 @@
 """Các tín hiệu hoàn lưu, dùng chung trường IFS cho mọi sân bay."""
 import math
-from meteo_limit import gate, Limited
 from statistics import mean
 from datetime import datetime,timedelta
 import synoptic as syn
-from airports import OPEN_METEO_URL
 
 WIDE={(y,x) for y in range(0,41,4) for x in range(90,131,4)}
 INNER={(y,x) for y in range(6,27,2) for x in range(98,119,2)}
 POINTS=sorted(WIDE|INNER)
 FIELDS=dict(syn.FIELDS)
-def query(pts):
-    fields=FIELDS if any(pt in INNER for pt in pts) else {
-        k:FIELDS[k] for k in ("pressure_msl","surface_pressure","temperature_850hPa","wind_speed_200hPa")}
-    return dict(syn.params(20,105),latitude=",".join(str(y) for y,x in pts),
-                longitude=",".join(str(x) for y,x in pts),hourly=",".join(fields),cell_selection="nearest")
-
-
 def decode(items, pts):
     if not isinstance(items,list) or len(items)!=len(pts):
         raise ValueError("Thiếu điểm")
@@ -29,31 +20,6 @@ def decode(items, pts):
                 times.setdefault(stamp,{})[pt]=p
     if not times:
         raise ValueError("Thiếu mốc giờ")
-    return times
-
-
-def fetch_grid():
-    import requests
-    def part(pts):
-        try:
-            r=gate.get(OPEN_METEO_URL,params=query(pts),timeout=(5,30))
-            r.raise_for_status()
-            return decode(r.json(),pts),None
-        except (requests.RequestException,ValueError,TypeError,KeyError,AttributeError) as exc:
-            return {},exc
-    times={}
-    errors=[]
-    groups=[sorted(INNER),sorted(WIDE-INNER)]
-    for pts in [group[i:i+25] for group in groups for i in range(0,len(group),25)]:
-        batch,error=part(pts)
-        if isinstance(error,Limited):
-            raise error
-        if error is not None:
-            errors.append(error)
-        for t,points in batch.items():
-            times.setdefault(t,{}).update(points)
-    if not times:
-        raise errors[0] if errors else ValueError("Không lấy được lưới IFS")
     return times
 
 
@@ -197,9 +163,9 @@ def connected(points,step=2):
     return [k for k in sorted(pts) if any((k[0]+a,k[1]+b) in pts for a,b in ((step,0),(-step,0),(0,step),(0,-step)))]
 
 
-def local_checks(g,old,prior,site,checks,local=None,local_old=None):
+def local_checks(g,old,prior,site,checks,local=None,local_old=None,*,five=False):
     y,x=site["lat"],site["lon"]
-    k=min(sorted(INNER),key=lambda p:(p[0]-y)**2+((p[1]-x)*math.cos(math.radians(y)))**2)
+    k=(y,x) if five else min(sorted(INNER),key=lambda p:(p[0]-y)**2+((p[1]-x)*math.cos(math.radians(y)))**2)
     a,b=g.get(k,{}),old.get(k,{})
     if local is not None:
         a=local
@@ -220,25 +186,26 @@ def local_checks(g,old,prior,site,checks,local=None,local_old=None):
                 issues.append("cần 4 mốc liên tiếp, mỗi mốc có ít nhất 5 điểm lân cận và 12 điểm đầu nguồn")
             text="Chưa thể tính vì "+", ".join(issues)+"." if issues else "Chưa đủ trường đầu vào hoặc mốc so sánh."
         checks.append([name,1 if avail and test else 0 if avail else -1,text,[k] if avail and test else []])
-    ok=all(key in a for key in ("t850","d850","s850","p")) and all(key in b for key in ("t850","p"))
-    dp=a["p"]-b["p"] if ok else 0
-    dt=a["t850"]-b["t850"] if ok else 0
-    ne=ok and (a["d850"]>=330 or a["d850"]<=75) and a["s850"]>=3
-    change=f"Biến áp {dp:+.1f} hPa, nhiệt 850 thay đổi {dt:+.1f}°C trong 24 giờ."
-    add("Không khí lạnh tăng cường",ok and checks[0][1]>=0,ne and dp>=1.5 and dt<=-1.5 and checks[0][1]==1,change+" Cần gió Bắc–Đông Bắc và áp cao lạnh phía Bắc.")
-    add("Áp cao lạnh suy yếu tại khu vực",ok and checks[0][1]>=0,checks[0][1]==1 and dp<=-1.5 and dt>=1,change+" Áp giảm, nhiệt tăng dưới ảnh hưởng khả dĩ của áp cao phía Bắc.")
-    neigh=[k2 for k2 in INNER if abs(k2[0]-k[0])<=2 and abs(k2[1]-k[1])<=2]
-    for name,lo,hi in (("Gió mùa Đông Bắc",15,85),("Gió mùa Tây Nam",190,265)):
-        hits=[]
-        upstream=[j for j in INNER if (8<=j[0]<=16 and 98<=j[1]<=106 if lo==190 else 16<=j[0]<=24 and 108<=j[1]<=118)]
-        for frame in prior:
-            points=[frame[p] for p in neigh if uv(frame.get(p,{}),850)]
-            remote=[frame[p] for p in upstream if uv(frame.get(p,{}),850) and "rh850" in frame[p]]
-            if len(points)>=5 and len(remote)>=12:
-                fraction=sum(lo<=p["d850"]<=hi and p["s850"]>=4 and (lo!=190 or p["rh850"]>=65) for p in remote)/len(remote)
-                hits.append(min(fraction,sum(lo<=p["d850"]<=hi and p["s850"]>=4 for p in points)/len(points)))
-        add(name,len(hits)==4,len(hits)==4 and min(hits)>=.55,
-            f"Tỷ lệ thấp hơn giữa nhóm gần và nhóm đầu nguồn có hướng {lo}–{hi}° và tốc độ ≥4 m/s ở 850 hPa qua 4 mốc liên tiếp là "+", ".join(f"{h:.0%}" for h in hits)+". Luồng Tây Nam cần thêm RH 850 ≥65% ở đầu nguồn. Chỉ là tín hiệu hoàn lưu.")
+    if not five:
+        ok=all(key in a for key in ("t850","d850","s850","p")) and all(key in b for key in ("t850","p"))
+        dp=a["p"]-b["p"] if ok else 0
+        dt=a["t850"]-b["t850"] if ok else 0
+        ne=ok and (a["d850"]>=330 or a["d850"]<=75) and a["s850"]>=3
+        change=f"Biến áp {dp:+.1f} hPa, nhiệt 850 thay đổi {dt:+.1f}°C trong 24 giờ."
+        add("Không khí lạnh tăng cường",ok and checks[0][1]>=0,ne and dp>=1.5 and dt<=-1.5 and checks[0][1]==1,change+" Cần gió Bắc–Đông Bắc và áp cao lạnh phía Bắc.")
+        add("Áp cao lạnh suy yếu tại khu vực",ok and checks[0][1]>=0,checks[0][1]==1 and dp<=-1.5 and dt>=1,change+" Áp giảm, nhiệt tăng dưới ảnh hưởng khả dĩ của áp cao phía Bắc.")
+        neigh=[k2 for k2 in INNER if abs(k2[0]-k[0])<=2 and abs(k2[1]-k[1])<=2]
+        for name,lo,hi in (("Gió mùa Đông Bắc",15,85),("Gió mùa Tây Nam",190,265)):
+            hits=[]
+            upstream=[j for j in INNER if (8<=j[0]<=16 and 98<=j[1]<=106 if lo==190 else 16<=j[0]<=24 and 108<=j[1]<=118)]
+            for frame in prior:
+                points=[frame[p] for p in neigh if uv(frame.get(p,{}),850)]
+                remote=[frame[p] for p in upstream if uv(frame.get(p,{}),850) and "rh850" in frame[p]]
+                if len(points)>=5 and len(remote)>=12:
+                    fraction=sum(lo<=p["d850"]<=hi and p["s850"]>=4 and (lo!=190 or p["rh850"]>=65) for p in remote)/len(remote)
+                    hits.append(min(fraction,sum(lo<=p["d850"]<=hi and p["s850"]>=4 for p in points)/len(points)))
+            add(name,len(hits)==4,len(hits)==4 and min(hits)>=.55,
+                f"Tỷ lệ thấp hơn giữa nhóm gần và nhóm đầu nguồn có hướng {lo}–{hi}° và tốc độ ≥4 m/s ở 850 hPa qua 4 mốc liên tiếp là "+", ".join(f"{h:.0%}" for h in hits)+". Luồng Tây Nam cần thêm RH 850 ≥65% ở đầu nguồn. Chỉ là tín hiệu hoàn lưu.")
     def has(*keys):return all(i in a for i in keys)
     add("Gió Đông Nam ẩm 925 hPa",has("d925","s925","rh925"),has("d925","s925","rh925") and 95<=a["d925"]<=165 and a["s925"]>=2 and a["rh925"]>=80,
         "Gió 95–165°, tốc độ ≥2 m/s, RH ≥80%.")
@@ -286,4 +253,37 @@ def diagnose(frames,site,profile=None):
         k,a=local_checks(g,old,[before(t,h) for h in (18,12,6,0)],site,checks,local,past)
         output[t]=dict(checks=checks,split=n,point=k,profile=a,atSite=local is not None,count=len(g),total=len(POINTS),
             grid=[[y,x,p["p"],p.get("d850"),p.get("s850")] for (y,x),p in g.items()])
+    return output
+
+def five_point_report(profile,items,lat,lon):
+    # Tính tại tọa độ yêu cầu, không dịch sang điểm của lưới rộng.
+    center=lat,lon
+    coords=[center,(lat+2,lon),(lat-2,lon),(lat,lon+2),(lat,lon-2)]
+    points=[profile]+[syn.read_point(item) for item in items[1:]]
+    output={}
+    for stamp,a in profile.items():
+        if stamp[11:] not in ("00:00","06:00","12:00","18:00"):
+            continue
+        g={k:r[stamp] for k,r in zip(coords,points) if stamp in r and r[stamp].get("p") is not None}
+        old=profile.get((datetime.fromisoformat(stamp)-timedelta(days=1)).isoformat(timespec="minutes"),{})
+        checks=[]
+        if all(p.get("p") is not None and "t850" in p for p in (a,old)):
+            dp=a["p"]-old["p"]
+            dt=a["t850"]-old["t850"]
+            for sign,label in ((1,"Áp tăng, tầng 850 lạnh đi"),(-1,"Áp giảm, tầng 850 ấm lên")):
+                checks.append([label,int(dp*sign>=1.5 and dt*sign<=-1.5),f"Trong 24 giờ, áp thay đổi {dp:+.1f} hPa và nhiệt 850 hPa thay đổi {dt:+.1f}°C.",[]])
+        else:
+            for label in ("Áp tăng, tầng 850 lạnh đi","Áp giảm, tầng 850 ấm lên"):
+                checks.append([label,-1,"Thiếu áp suất hoặc nhiệt 850 hPa cùng giờ hôm trước.",[]])
+        for key,label,limit,desc in (("ns","Áp phía Bắc cao hơn phía Nam",2,"Chênh áp Bắc trừ Nam"),
+                                    ("ew","Áp phía Đông cao hơn phía Tây",2,"Chênh áp Đông trừ Tây"),
+                                    ("s200","Gió mạnh 200 hPa",30,"Tốc độ gió tại điểm sân bay")):
+            v=a.get(key)
+            unit="m/s" if key=="s200" else "hPa"
+            checks.append([label,int(v>=limit) if v is not None else -1,
+                           f"{desc} {v:.1f} {unit}. Ngưỡng {limit} {unit}." if v is not None else "Thiếu dữ liệu cùng giờ.",[]])
+        n=len(checks)
+        local_checks(g,{},{},dict(lat=lat,lon=lon),checks,a,old,five=True)
+        output[stamp]=dict(checks=checks,split=n,point=center,profile=a,atSite=True,count=len(g),total=5,
+                           grid=[[y,x,p["p"],p.get("d850"),p.get("s850")] for (y,x),p in g.items()])
     return output

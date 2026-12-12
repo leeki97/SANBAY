@@ -37,17 +37,11 @@ class QuotaTests(TestCase):
                 self.assertEqual(gate.status(),dict(seconds=expected,server=False))
                 clock.return_value+=expected+1
 
-    def test_stop_scan_and_vvtx(self):
+    def test_vvtx_during_pause(self):
         gate=ml.Gate()
-        with patch.object(c,"gate",gate),patch.object(m,"gate",gate),patch("requests.get",side_effect=[response(200),response(429)]) as call,patch.object(c,"decode",return_value={"t":{}}):
-            call.side_effect=[MagicMock(status_code=200),response(429)]
-            with self.assertRaises(ml.Limited):c.fetch_grid()
-            self.assertEqual(call.call_count,2)
+        with patch.object(m,"gate",gate),patch("requests.get",return_value=response(429)):
+            with self.assertRaises(ml.Limited):gate.get("test")
             with patch("requests.Session.get") as session:
                 with self.assertRaises(ml.Limited):
                     m.fetch_open_meteo.__wrapped__(19.9017,105.4678,"kmh","limited")
                 session.assert_not_called()
-
-    def test_grid_fields(self):
-        self.assertEqual(len(c.query([(40,90)])["hourly"].split(",")),4)
-        self.assertIn("vertical_velocity_700hPa",c.query([(20,104)])["hourly"])

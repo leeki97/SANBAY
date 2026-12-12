@@ -1,6 +1,5 @@
 """Lát cắt IFS tại sân bay và bốn điểm cách 2 độ theo các hướng chính."""
 import math
-from meteo_limit import gate, Limited
 from airports import OPEN_METEO_URL,TIMEZONE,FORECAST_DAYS
 
 FIELDS = {"pressure_msl":"hPa","surface_pressure":"hPa","temperature_850hPa":"°C",
@@ -19,7 +18,7 @@ def params(lat,lon):
     points=[(lat,lon),(lat+2,lon),(lat-2,lon),(lat,lon+2),(lat,lon-2)]
     return dict(latitude=",".join(f"{a:.4f}" for a,b in points),
                 longitude=",".join(f"{b:.4f}" for a,b in points),
-                hourly=",".join(FIELDS),wind_speed_unit="ms",models="ecmwf_ifs025",
+                hourly=",".join(k for k in FIELDS if k not in ("wind_speed_10m","wind_direction_10m","precipitation","geopotential_height_700hPa")),wind_speed_unit="ms",models="ecmwf_ifs025",
                 timezone=TIMEZONE,forecast_days=FORECAST_DAYS,past_days=1)
 
 
@@ -87,8 +86,3 @@ def analyze(grid, lat, lon):
     return center
 
 
-def fetch(lat,lon):
-    import requests
-    res=gate.get(OPEN_METEO_URL,params=params(lat,lon),timeout=(4,12))
-    res.raise_for_status()
-    return analyze(res.json(),lat,lon)

@@ -3,8 +3,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import streamlit as st
-import synoptic
-import circulation
+import shared_ifs
 from meteo_limit import gate
 import logging
 import streamlit.components.v1 as components
@@ -22,21 +21,6 @@ header[data-testid=stHeader], [data-testid=stToolbar], [data-testid=stStatusWidg
 [data-testid=stVerticalBlock]{gap:0!important}
 iframe[title*="sanbay_panel"]{display:block;height:100vh!important;height:100dvh!important;width:100%!important;border:0}
 </style>""",unsafe_allow_html=True)
-@st.cache_data(ttl=10800, show_spinner=False)
-def regional(lat,lon,cycle):
-    return synoptic.fetch(lat,lon)
-
-
-@st.cache_data(ttl=21600,max_entries=2,show_spinner=False)
-def shared_grid(cycle):
-    return circulation.fetch_grid()
-
-
-@st.cache_data(ttl=21600,max_entries=48,show_spinner=False)
-def scan(cycle,lat,lon,local_cycle,_profile):
-    return circulation.diagnose(shared_grid(cycle),dict(lat=lat,lon=lon),_profile)
-
-
 panel = components.declare_component("sanbay_panel",path=str(Path(__file__).parent/"panel"))
 sites = {v["code"]: dict(v, name=k.removeprefix("Sân bay ").split(" (")[0])
          for k,v in AIRPORT_DATABASE.items()}
@@ -48,15 +32,11 @@ incoming=state.get("sb_dashboard")
 if isinstance(incoming,dict) and incoming.get("code") in sites and incoming.get("id") != state.get("event_id"):
     state.active_site=incoming["code"]
     state.event_id=incoming.get("id")
-    if incoming.get("scan"):
-        state.scan_enabled=True
     if incoming.get("regional"):
         state.loaded_key=incoming["regional"]
 code = state.get("active_site")
-scan_key=(code,now.date(),now.hour//6)
-if state.pop("scan_enabled",False):
-    state.scan_key=scan_key
-load_key=str(code)+get_3h_cycle_key(now)
+cycle=now.replace(hour=now.hour//12*12,minute=0,second=0,microsecond=0).isoformat()
+load_key=cycle
 if code in sites:
     site = sites[code]
     payload["code"] = code
@@ -87,24 +67,17 @@ if code in sites:
         except Exception:
             logging.warning("Không có bản lưu khả dụng",exc_info=True)
 
-if payload.get("hours") and not payload.get("backup") and state.get("loaded_key")!=load_key and state.get("scan_key")!=scan_key:
-    payload["regionalKey"]=load_key
-elif payload.get("hours") and not payload.get("backup"):
-    try:
-        payload["regional"] = regional(site["lat"],site["lon"],get_3h_cycle_key(now))
-    except Exception as exc:
-        payload["regionalError"]=explain_error(exc)
-        logging.warning("Thiếu trường IFS %s", code, exc_info=True)
-        payload["regional"] = {}
-
-if state.get("scan_key")==scan_key and payload.get("hours") and not payload.get("loadRegional") and not payload.get("backup"):
-    try:
-        cycle=now.replace(hour=now.hour//6*6,minute=0,second=0,microsecond=0).isoformat()
-        payload["circulation"]=scan(cycle,site["lat"],site["lon"],get_3h_cycle_key(now),payload.get("regional",{}))
-    except Exception as exc:
-        logging.warning("Thiếu lưới hoàn lưu",exc_info=True)
-        payload["gridError"]=explain_error(exc)
-        state.scan_key=None
+if payload.get("hours") and not payload.get("backup"):
+    if state.get("loaded_key")!=load_key:
+        payload["regionalKey"]=load_key
+    else:
+        try:
+            payload["regional"],payload["circulation"]=shared_ifs.report(shared_ifs.shared_grid(cycle),site["lat"],site["lon"])
+        except Exception as exc:
+            state.loaded_key=None
+            payload["regionalKey"]=load_key
+            payload["regionalError"]=explain_error(exc)
+            logging.warning("Thiếu trường IFS %s",code,exc_info=True)
 
 payload["pause"]=gate.status()
 event = panel(**payload, key="sb_dashboard", default=None)
@@ -112,9 +85,6 @@ if event and event.get("id") != state.get("event_id"):
     state.event_id = event.get("id")
     if event.get("regional") and event.get("code")==code:
         state.loaded_key=event["regional"]
-        st.rerun()
-    elif event.get("scan") and event.get("code")==code:
-        state.scan_enabled=True
         st.rerun()
     elif event.get("docs") and doc.is_file():
         from ui.presentation import show_model_presentation_modal

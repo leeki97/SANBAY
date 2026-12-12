@@ -1,49 +1,40 @@
-SANBAY • Nhận diện hoàn lưu khu vực
+SANBAY • 25 ĐIỂM DÙNG CHUNG
 
-Cập nhật từ SANBAY_HINH_THE
-Sao lưu thư mục cũ. Chép app.py, synoptic.py, circulation.py và toàn bộ
-thư mục panel cạnh app.py. Giữ nguyên tệp lịch sử SQLite và cấu hình sân bay.
-Khởi động lại Streamlit. Nếu cài mới, xem HUONG_DAN.txt.
+Cập nhật từ SANBAY_5_DIEM
+Giải nén gói vá vào thư mục chứa app.py, thay các tệp cùng tên và giữ
+nguyên thư mục panel. Kiểm tra có tệp mới shared_ifs.py cạnh app.py.
+Giữ airports.py, meteo_limit.py và cơ sở dữ liệu hiện có. Khởi động lại
+Streamlit một lần. Với bản cũ khác, dùng gói đầy đủ và xem HUONG_DAN.txt.
 
-Cách sử dụng
-1. Chọn sân bay và khoảng dự báo. Mở Dự báo hình thế, nhấn Quét hình thế.
-2. Chọn mốc 00, 06, 12 hoặc 18 giờ Việt Nam. Nếu ngày đang chọn không còn
-   mốc tương lai, chuyển sang ngày kế tiếp hoặc Toàn kỳ.
-3. Mở từng dòng để xem điều kiện. Xem mọi tiêu chí hiển thị cả kết quả
-   chưa đạt và thiếu dữ liệu. So với 6 giờ trước chỉ đối chiếu các tiêu chí
-   có đủ dữ liệu ở hai mốc. Một tiêu chí mới đạt không chứng minh thời điểm
-   khởi phát của hệ thống thời tiết.
-4. Mở hồ sơ các tầng hoặc lưới khí áp. Chạm một điểm để xem áp suất quy
-   về mực biển và gió ở 850 hPa. Hướng mũi tên chỉ chiều gió thổi tới,
-   số độ trong dòng chi tiết chỉ hướng gió thổi từ đó.
-5. Đối chiếu với diễn biến tầm nhìn, chân mây, gió và mưa ở bảng từng giờ.
-   Chức năng quét không tự thay đổi dự báo sân bay hay hệ số MOS.
+Sử dụng
+Mở dự báo cho sân bay, sau đó nhấn Xem hình thế · 25 điểm dùng chung.
+Ứng dụng yêu cầu lưới khi người dùng mở tính năng. Chu kỳ tính theo giờ
+Việt Nam từ 00h đến trước 12h và từ 12h đến trước 00h. Đây là chu kỳ
+bộ nhớ đệm, không phải giờ phát hành mô hình. Các sân bay dùng chung
+lưới trong cùng tiến trình Streamlit. Khởi động lại hoặc chạy nhiều
+máy chủ có thể làm tăng số lần tải. Trong chu kỳ, đổi sân bay vẫn
+cần lấy dữ liệu dự báo riêng nếu chưa có trong bộ nhớ đệm.
 
-Nguồn và độ phân giải
-Dùng dữ liệu ECMWF IFS 0,25° qua Open-Meteo, https://open-meteo.com/
-Ứng dụng lấy mẫu thưa hơn độ phân giải mô hình. Lưới ngoài 0–40°B,
-90–130°Đ cách 4°. Lưới trong 6–26°B, 98–118°Đ cách 2°. Có 212 điểm
-sau khi bỏ trùng. Một số tiêu chí dùng riêng lưới trong. Trường khu vực
-dùng chung các sân bay, lưu đệm theo chu kỳ 6 giờ. Có thêm 1 ngày mô hình
-trước kỳ dự báo để tính xu thế. Các mốc quá khứ không phải quan trắc.
-Lần quét đầu gửi 9 truy vấn nhiều vị trí, có thể mất thời gian hoặc chạm
-hạn mức API. Nếu có lỗi, kiểm tra số điểm đã tải. Đừng suy diễn từ các
-khu vực trống. Khi khuyết một phần, kết quả có thể còn thiếu tới chu kỳ sau.
-
-Đọc kết quả
-32 tiêu chí thử nghiệm, gồm 15 tiêu chí vùng và 17 tiêu chí gần sân bay.
-Có dấu hiệu = đạt điều kiện số học. Chưa đạt = có dữ liệu nhưng không đạt
-ngưỡng. Thiếu dữ liệu = không đủ căn cứ. Các tiêu chí có thể cùng xuất hiện.
-Điểm có tín hiệu trong bán kính 250 km chỉ là phép lọc vị trí.
-Phân tích gần sân bay ưu tiên trường IFS tại tọa độ đã chọn. Nếu thiếu
-cả hồ sơ, ứng dụng ghi rõ điểm lưới dự phòng và khoảng cách. Các đạo hàm
-không gian vẫn cần điểm lân cận. Mực khí áp nằm dưới địa hình bị loại.
-Bình lưu RH chỉ biểu diễn vận chuyển độ ẩm tương đối theo gradient hiện có.
-Đánh giá nghịch nhiệt dựa trên các mực rời rạc, có thể bỏ sót lớp mỏng.
+Thông số
+Một yêu cầu IFS 0,25° tới Open-Meteo cho 25 điểm mẫu cách nhau 5°.
+Vĩ độ Bắc 6, 11, 16, 21, 26. Kinh độ Đông 96, 101, 106, 111, 116.
+Các biến mực cao được lọc theo áp suất bề mặt. Mỗi sân bay thuộc một
+ô có bốn góc. Trị số khu vực là trung bình bốn góc. Hướng gió lấy theo
+vectơ, chênh áp và đạo hàm không gian lấy từ hai cạnh đối diện.
+Khi một góc không có dữ liệu hợp lệ, chỉ tiêu cần trường đó sẽ để trống.
+Mốc phân tích cách nhau 6 giờ, nhận định ngày dùng các giờ được chọn.
+Một ngày trước kỳ dự báo phục vụ so sánh, không phải quan trắc.
 
 Giới hạn
-Lưới thưa không mô tả đầy đủ vùng núi, hệ thống cục bộ hoặc xoáy nhỏ.
-Chưa xác định được quỹ đạo, cấp bão, vị trí chính xác front hoặc trục rãnh.
-Không dùng kết quả để khẳng định hay loại trừ bão và áp thấp nhiệt đới.
-Các ngưỡng chưa được kiểm định độc lập theo mùa và từng sân bay. Dùng kèm
-bản đồ synop và bản tin chính thức. Ảnh minh họa dùng dữ liệu đã lưu.
+23 tiêu chí thử nghiệm gồm 5 tiêu chí toàn lưới và 18 tiêu chí ô khu vực.
+Không dùng trường trung bình ô để hiệu chỉnh tầm nhìn, gió, mưa hoặc
+MOS của sân bay. Lưới thưa có thể bỏ qua hệ thống nhỏ, đặc biệt ở vùng
+núi. Không xác định chính xác front, trục rãnh, tâm bão hay cấp bão.
+Đối chiếu bản tin khí tượng hàng không chính thức trước khi sử dụng.
+
+Hạn mức
+Một lần tải 25 điểm dùng nhiều điểm hơn bản 5 điểm nếu chỉ xem một
+sân bay. Khi nhiều sân bay được xem, cùng lưới được tái sử dụng.
+Một yêu cầu HTTP có thể tính nhiều lượt API. Nếu gặp 429, đợi hết
+thời gian hiển thị. Không liên tục tải lại hoặc khởi động lại ứng dụng.
+Ảnh minh họa lấy từ thử nghiệm với dữ liệu đã lưu.
