@@ -13,13 +13,15 @@ function renderGrid(){
  if(times.includes(previous))frame.value=previous;
  function draw(){
   const f=grid[frame.value],checks=f.checks;
-  const yes=checks.filter(q=>q[1]===1),missing=checks.filter(q=>q[1]<0);
-  status.textContent="IFS 0,25° · "+f.count+"/"+f.total+" điểm · "+yes.length+" tín hiệu · "+missing.length+" tiêu chí thiếu dữ liệu";
+  const yes=checks.filter(q=>q[1]===1),missing=checks.filter(q=>q[1]===-1),terrain=checks.filter(q=>q[1]===-2);
+  status.textContent="IFS 0,25° · "+f.count+"/"+f.total+" điểm · "+yes.length+" tín hiệu"+
+    (terrain.length?" · "+terrain.length+" tiêu chí bị giới hạn do địa hình":"")+
+    (missing.length?" · "+missing.length+" tiêu chí thiếu dữ liệu":"");
   const loc=pt=>pt[0]+"°B "+pt[1]+"°Đ";
   const group=(title,list)=>{
    const items=list.filter(q=>$("every").checked||q[1]===1);
    return '<div><h3>'+title+'</h3>'+(items.map(([name,state,why])=>
-   '<details class="signal"><summary><span class="sc'+state+'">'+(state===1?"Có dấu hiệu":state===0?"Chưa đạt":"Thiếu dữ liệu")+'</span>'+esc(name)+'</summary><p>'+esc(why||"Thiếu trường khí tượng, điểm lưới hoặc mốc trước để so sánh.")+'</p></details>').join("")||"<p>Chưa có tín hiệu đủ điều kiện.</p>")+'</div>';
+   '<details class="signal"><summary><span class="sc'+state+'">'+(state===1?"Có dấu hiệu":state===0?"Chưa đạt":state===-2?"Địa hình":"Thiếu dữ liệu")+'</span>'+esc(name)+'</summary><p>'+esc(why||"Thiếu trường khí tượng, điểm lưới hoặc mốc trước để so sánh.")+'</p></details>').join("")||"<p>Chưa có tín hiệu đủ điều kiện.</p>")+'</div>';
   };
   const site=data.sites[data.code],p=f.profile;
   const prev=grid[new Date(Date.parse(frame.value+"Z")-21600000).toISOString().slice(0,16)];
@@ -47,7 +49,12 @@ function renderGrid(){
   const region=bounds[0][0]+"–"+bounds[3][0]+"°B, "+bounds[0][1]+"–"+bounds[3][1]+"°Đ";
   $("scanText").textContent="Ô chứa "+site.name+" · "+region+". Lưới dùng chung cho 22 sân bay.";
   if(f.blocked?.length)$("scanText").textContent+=" Địa hình hạn chế số liệu tầng thấp tại "+f.blocked.join(", ")+".";
-  $("reports").innerHTML=trend+'<div class="synbody">'+group("Toàn lưới",checks.slice(0,f.split))+group("Ô chứa sân bay",checks.slice(f.split))+'</div>'+
+  const local=view.find(r=>r.stamp===frame.value);
+  const triangle=ok(p.triangle925)?'<p><b>Bình lưu RH 925 hPa trên 3 góc</b> · '+(p.triangle925>0?"+":"")+numVN(p.triangle925,2)+' điểm %/6 giờ. Ước tính cho tam giác còn dữ liệu, không tính vào tín hiệu toàn ô.</p>':"";
+  const upper=ok(p.rh850)||ok(p.s850)?'<p><b>Ô lưới ở 850 hPa</b> · '+[ok(p.rh850)?"RH "+fmt(p.rh850)+"%":"",ok(p.s850)?fmt(p.d850)+"° / "+numVN(wind(3.6*p.s850))+" "+wu():""].filter(Boolean).join(" · ")+"</p>":"";
+  const surface=local?'<p><b>Dự báo tại '+esc(site.name)+'</b> · RH 2 m '+fmt(local.rh)+'% · T − Td '+numVN(local.spread)+' °C · Gió 10 m '+esc(local.dir)+' / '+spd(local.w)+' '+wu()+'</p>':"";
+  const context='<div class="localProfile">'+surface+upper+triangle+'</div>';
+  $("reports").innerHTML=context+trend+'<div class="synbody">'+group("Toàn lưới",checks.slice(0,f.split))+group("Ô chứa sân bay",checks.slice(f.split))+'</div>'+
     '<details class="synHelp"><summary>Gió và nhiệt ẩm trung bình · '+region+'</summary>'+profile+'</details>';
   const ys=[26,21,16,11,6],xs=[96,101,106,111,116];
   const matrixEl=$("field");
@@ -64,7 +71,8 @@ function renderGrid(){
    const [y,x,p,d,s]=f.grid[+btn.dataset.idx];
    $("readGrid").textContent=loc([y,x])+" · "+numVN(p)+" hPa · Gió 850 hPa "+(ok(d)&&ok(s)?fmt(d)+"° / "+numVN(wind(s*3.6))+" "+wu():"—");
   };
-  matrixEl.onclick=e=>select(e.target.closest("button"));
+  matrixEl.onpointerover=e=>{if(e.pointerType==="mouse")select(e.target.closest("button"))};
+  matrixEl.onfocusin=matrixEl.onclick=e=>select(e.target.closest("button"));
   select(matrixEl.querySelector(".near")||matrixEl.querySelector("button"));
  }
  frame.onchange=draw;$("every").onchange=draw;draw();

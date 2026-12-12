@@ -139,8 +139,46 @@ function detail(r){
  }
  return '<div class="detail">'+fields.map(([l,v])=>`<div><small>${l}</small><b>${esc(v)}</b></div>`).join("")+"</div>";
 }
+// Only capture after a drag starts. Ordinary clicks still toggle native details.
+function bindTable(box){
+ new ResizeObserver(()=>box.style.setProperty("--table-width",box.clientWidth+"px")).observe(box);
+ let drag=null,ignoreClick=false;
+ box.addEventListener("pointerdown",e=>{
+  ignoreClick=false;
+  if(e.pointerType!=="mouse"||e.button!==0||!e.target.closest(".row,.date>summary"))return;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:box.scrollLeft,top:box.scrollTop,active:false};
+ });
+ window.addEventListener("pointermove",e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  if(!(e.buttons&1)){stop(e);return}
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.active){
+   if(Math.hypot(dx,dy)<6)return;
+   drag.active=true;box.setPointerCapture(e.pointerId);
+   box.classList.add("dragging");
+  }
+  box.scrollLeft=drag.left-dx;box.scrollTop=drag.top-dy;
+ });
+ function stop(e){
+  if(!drag||e.pointerId!==drag.id)return;
+  ignoreClick=drag.active;drag=null;box.classList.remove("dragging");
+ }
+ for(const event of ["pointerup","pointercancel","lostpointercapture"])window.addEventListener(event,stop);
+ window.addEventListener("blur",()=>{drag=null;box.classList.remove("dragging")});
+ box.addEventListener("click",e=>{
+  if(ignoreClick&&e.detail){e.preventDefault();e.stopImmediatePropagation()}
+  ignoreClick=false;
+ },true);
+ box.addEventListener("pointerover",e=>{
+  const row=e.target.closest(".hour > summary");
+  if(!row||drag||e.pointerType!=="mouse"||row.contains(e.relatedTarget))return;
+  const i=Number(row.parentElement.dataset.i);
+  if(Number.isInteger(i)&&i!==index)$("graph").readHour?.(i);
+ });
+}
+bindTable($("table"));
 function renderTable(keep=false){
- const box=$("table"),y=box.scrollTop,opened=new Set([...box.querySelectorAll("details[open]")].map(e=>e.dataset.k));
+ const box=$("table"),x=box.scrollLeft,y=box.scrollTop,opened=new Set([...box.querySelectorAll("details[open]")].map(e=>e.dataset.k));
  const keys=[["v","b","w","a","g","ts","t","td","p","wx"],["p","ts","a","rh","v","g","w","t","td","wx"],["t","td","rh","spread","v","w","b","a","wx"],["v","b","w","g","low","rh","t","td","a","wx"]][$("group").selectedIndex];
  const labels={v:"Tầm nhìn",b:"Chân mây|"+cu(),w:"Gió|"+wu(),g:"Giật|"+wu(),ts:"Dông|%",p:"Mưa|%",a:"Mưa|mm",low:"Mây thấp|%",rh:"Ẩm|%",t:"Nhiệt|°C",td:"Điểm sương|°C",spread:"T − Td|°C",wx:"Hiện tượng"};
  const cell=v=>"<span>"+v+"</span>";
@@ -153,10 +191,10 @@ function renderTable(keep=false){
    result+=`<details class="date" data-k="${d}" ${(keep?opened.has(d):!i)?"open":""}><summary>${date(d)}/${d.slice(0,4)}</summary>${head}`;last=d;
   }
   const format=k=>k==="v"?badge(r):k==="w"?r.dir+" "+spd(r.w):k==="g"?spd(r.g):k==="wx"?esc(r.wx):fmt(r[k],["t","td","a","spread"].includes(k)?1:0);
-  result+=`<details class="hour ${old?"old":r.stamp===current?"now":""}" data-k="${r.stamp}" ${keep&&opened.has(r.stamp)?"open":""}><summary class="row">${cell(stamp(r.stamp)+(old?"<br><small>"+(r.kind==="Dự báo đã lưu"?"Đã lưu":"Đã qua")+"</small>":""))}${keys.map(k=>cell(format(k))).join("")}</summary>${detail(r)}</details>`;
+  result+=`<details class="hour ${old?"old":r.stamp===current?"now":""}" data-i="${i}" data-k="${r.stamp}" ${keep&&opened.has(r.stamp)?"open":""}><summary class="row">${cell(stamp(r.stamp)+(old?"<br><small>"+(r.kind==="Dự báo đã lưu"?"Đã lưu":"Đã qua")+"</small>":""))}${keys.map(k=>cell(format(k))).join("")}</summary>${detail(r)}</details>`;
  });
- box.innerHTML=result?result+"</details>":"—";box.scrollTop=keep?y:0;
- box.querySelectorAll(".hour").forEach((el,i)=>el.querySelector("summary").onclick=()=>{index=i;renderChart()});
+ box.innerHTML=result?result+"</details>":"—";box.scrollTop=keep?y:0;box.scrollLeft=keep?x:0;
+ box.querySelectorAll(".hour").forEach((el,i)=>el.querySelector("summary").onclick=()=>{$("graph").readHour?.(i)});
 }
 function download(name,lines){
  const url=URL.createObjectURL(new Blob(["\ufeff",lines.join("\r\n")],{type:"text/csv;charset=utf-8"}));
