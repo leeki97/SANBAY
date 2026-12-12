@@ -1,0 +1,61 @@
+SANBAY | Giao diện dự báo theo giờ
+
+CÀI ĐẶT
+Dùng Python 3.11 hoặc 3.12. Giải nén vào thư mục mới. Mở terminal tại
+thư mục chứa app.py, chạy lần lượt hai lệnh sau.
+
+python -m pip install -r requirements.txt
+python -m streamlit run app.py
+
+Cần kết nối tới Open-Meteo. Giữ nguyên cả thư mục panel và mos_models.json.
+Không cần cài Node.js. Khi cập nhật ứng dụng cũ, sao lưu trước và giữ
+weather_history_24h.db ở thư mục chạy nếu muốn tiếp tục dùng lịch sử.
+Nếu đã tùy chỉnh airports.py, đối chiếu cấu hình trước khi thay thế.
+Để hiện tài liệu Khí tượng Không quân trong menu, giữ ui/presentation.py
+và thư mục tài liệu của bản cũ. Gói này không chứa tài liệu đó.
+Khi dùng Streamlit Cloud, đưa đủ các tệp vào dự án và chọn app.py.
+Dữ liệu lịch sử SQLite có thể bị mất khi môi trường triển khai bị tạo lại.
+
+CÁCH ĐỌC
+• Chọn sân bay ở thanh trên. Nút bên phải mở đơn vị và tải CSV. Sân bay,
+đơn vị và lựa chọn ẩn hướng dẫn được nhớ trong trình duyệt nếu được phép.
+• Mặc định xem 24 giờ tính từ đầu giờ hiện tại theo giờ Việt Nam. Có thể
+chọn 48 giờ, 72 giờ, 5 hoặc 10 ngày. API cung cấp 10 ngày lịch tính từ
+0 giờ nên cuối kỳ có thể ít hơn 240 giờ. Ứng dụng ghi số giờ thực có.
+• Mốc đầu tiên từ giờ hiện tại trong khoảng được chọn là mốc tóm tắt.
+Chọn ngày để lọc toàn màn hình. Bật Giờ đã qua sẽ bổ sung tối đa 24 giờ
+trước đó nếu có dữ liệu. Nhấn Bây giờ để trở về đầu kỳ hiện tại.
+• Chạm một giờ để xem chi tiết, gồm nguồn và MOS khi có. Mũi tên so với
+giờ liền trước. Chạm, kéo hoặc dùng phím mũi tên để đọc biểu đồ.
+• Dấu — ở tầm nhìn là thiếu giá trị hợp lệ. ≥10 km là giá trị bị giới hạn
+trên ở các trạm hiệu chỉnh. Các mức màu chỉ để đọc nhanh, không dùng
+thay ngưỡng khai thác. Nhận định chia khoảng đã chọn thành tối đa bốn
+đoạn. Cực trị hiển thị lần xuất hiện đầu tiên khi bằng nhau.
+• Nguồn MOS là hiệu chỉnh thống kê tại trạm. IFS + METAR dựa trên METAR
+lịch sử. Không có kết nối METAR trực tiếp trong gói này. Các giờ không có
+nguồn bổ sung có thể dùng Best Match. Mưa, mây và các trường ngoài tầm
+nhìn vẫn dùng quy tắc dự phòng có sẵn của SANBAY khi thiếu đầu vào.
+• Trang kiểm tra lại dữ liệu mỗi 5 phút khi đang mở. Dự báo được lưu đệm
+theo chu kỳ 3 giờ. Tải lại không ép API tạo dự báo mới.
+
+ĐỐI CHIẾU QUAN TRẮC
+Tải mẫu trong mục Đối chiếu quan trắc. Dùng CSV UTF-8, phân cách bằng dấu
+phẩy, số thập phân dùng dấu chấm. Không nạp trực tiếp chuỗi METAR hay PDF.
+
+icao,gio_vn,tam_nhin_m,nhiet_do_c,chan_may_m
+
+Mỗi dòng cho một giờ tròn dạng YYYY-MM-DDTHH:00 theo UTC+7. Dùng đúng mã
+trong danh sách sân bay. Đơn vị lần lượt là mét, độ C và mét. Để trống
+giá trị thiếu hoặc có giới hạn như CAVOK, 9999 hay ≥10 km. Không nhập
+nhầm độ cao trần mây thay cho chân mây. Mỗi giờ phải có ít nhất một
+giá trị đo. Dữ liệu nhập chỉ tồn tại trong trang đang mở.
+Phần này tra riêng 24 giờ gần đây, chỉ ghép dự báo đã lưu trước hoặc
+đúng giờ đích. Dự báo lưu sau giờ đích không dùng để tính sai lệch.
+Nếu chưa có lịch sử, cần giữ tệp SQLite và mở ứng dụng ở các thời điểm
+trước giờ cần đối chiếu. Không tự phát sinh dữ liệu khi ứng dụng đóng.
+
+KIỂM TRA
+python -m unittest test_dashboard
+Kiểm tra giờ thiếu tầm nhìn, giao năm và tách nguồn quan trắc với dự báo.
+Kiểm tra chức năng không xác nhận độ chính xác dự báo thực tế.
+Không dùng thay thế bản tin khí tượng hàng không chính thức.
