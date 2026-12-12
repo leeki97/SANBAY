@@ -1315,11 +1315,13 @@ def fetch_open_meteo(lat: float, lon: float, wind_unit: str = "kmh", cycle_key: 
                 response = session.get(OPEN_METEO_URL, params=params, timeout=req_timeout)
                 response.raise_for_status()
                 payload = response.json()
-                if not isinstance(payload, dict) or "hourly" not in payload:
+                if not isinstance(payload, dict) or not (payload.get("hourly") or {}).get("time"):
                     raise ValueError("Phản hồi Open-Meteo thiếu trường 'hourly'")
                 payload["_fetched_at"] = datetime.now(ZoneInfo(TIMEZONE)).strftime("%H:%M %d/%m/%Y")
                 return payload
             except Exception as e:
+                if isinstance(e, requests.HTTPError) and e.response is not None and 400 <= e.response.status_code < 500:
+                    raise
                 last_exc = e
                 if attempt < max_retries - 1:
                     time.sleep(0.5 * (attempt + 1))
@@ -2205,19 +2207,10 @@ def get_processed_airport_forecasts(
         )
     )
     airport_cfg["lat"] = lat
-    try:
-        raw_data = fetch_open_meteo(
-            lat=lat,
-            lon=lon,
-            # Dùng cùng đầu vào đã làm tròn từ API cho cả hai cách hiển thị.
-            wind_unit="kmh",
-            cycle_key=current_cycle,
-        )
-    except Exception:
-        return [], current_cycle
-
-    if not raw_data or "hourly" not in raw_data:
-        return [], current_cycle
+    # Không trả danh sách rỗng khi lỗi vì Streamlit sẽ lưu kết quả đó suốt chu kỳ.
+    raw_data = fetch_open_meteo(lat=lat,lon=lon,wind_unit="kmh",cycle_key=current_cycle)
+    if not raw_data or not (raw_data.get("hourly") or {}).get("time"):
+        raise ValueError("Thiếu dữ liệu theo giờ")
 
     sources = {}
     if airport_code not in _LOCAL_VIS_CODES:

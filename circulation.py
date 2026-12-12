@@ -37,16 +37,18 @@ def fetch_grid():
         try:
             r=requests.get(OPEN_METEO_URL,params=query(pts),timeout=(5,30))
             r.raise_for_status()
-            return decode(r.json(),pts)
-        except (requests.RequestException,ValueError,TypeError,KeyError,AttributeError):
-            return {}
+            return decode(r.json(),pts),None
+        except (requests.RequestException,ValueError,TypeError,KeyError,AttributeError) as exc:
+            return {},exc
     times={}
     with ThreadPoolExecutor(max_workers=3) as pool:
-        for batch in pool.map(part,range(0,len(POINTS),25)):
+        errors=[]
+        for batch,error in pool.map(part,range(0,len(POINTS),25)):
+            if error is not None:errors.append(error)
             for t,points in batch.items():
                 times.setdefault(t,{}).update(points)
     if not times:
-        raise ValueError("Không lấy được lưới IFS")
+        raise errors[0] if errors else ValueError("Không lấy được lưới IFS")
     return times
 
 

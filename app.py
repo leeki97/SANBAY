@@ -9,7 +9,7 @@ import logging
 import streamlit.components.v1 as components
 
 from airports import AIRPORT_DATABASE, TIMEZONE
-from dashboard import archive, build
+from dashboard import archive, build, explain_error, last_snapshot
 from history_store import init_history_db, save_forecast_snapshots_once_per_hour
 from meteorology import get_3h_cycle_key, get_processed_airport_forecasts
 
@@ -43,7 +43,16 @@ now = datetime.now(ZoneInfo(TIMEZONE))
 state = st.session_state
 doc = Path(__file__).parent/"ui"/"presentation.py"
 payload = dict(sites=sites,now=now.isoformat(),docs=doc.is_file())
+incoming=state.get("sb_dashboard")
+if isinstance(incoming,dict) and incoming.get("code") in sites and incoming.get("id") != state.get("event_id"):
+    state.active_site=incoming["code"]
+    state.event_id=incoming.get("id")
+    if incoming.get("scan"):
+        state.scan_enabled=True
+    if incoming.get("regional"):
+        state.loaded_key=incoming["regional"]
 code = state.get("active_site")
+load_key=str(code)+get_3h_cycle_key(now)
 if code in sites:
     site = sites[code]
     payload["code"] = code
@@ -62,27 +71,44 @@ if code in sites:
         payload.update(hours=hours,pairs=pairs,updated=updated)
     except Exception as exc:
         logging.exception("Lỗi dữ liệu %s",code)
-        payload["error"]="Chưa tải được dữ liệu. Hãy thử lại hoặc chọn sân bay khác."
+        payload["error"]=code+" · "+explain_error(exc)
+        try:
+            backup,stamp=last_snapshot(code,now)
+            if backup:
+                hours,_=build(backup,site["lat"],now,{}, {})
+                for row in hours:
+                    row["kind"]="Dự báo đã lưu"
+                if hours:
+                    payload.update(hours=hours,pairs=[],updated=stamp,backup=payload.pop("error"))
+        except Exception:
+            logging.warning("Không có bản lưu khả dụng",exc_info=True)
 
-if payload.get("hours"):
+if payload.get("hours") and not payload.get("backup") and state.get("loaded_key")!=load_key:
+    payload["loadRegional"]=load_key
+elif payload.get("hours") and not payload.get("backup"):
     try:
         payload["regional"] = regional(site["lat"],site["lon"],get_3h_cycle_key(now))
-    except Exception:
+    except Exception as exc:
+        payload["regionalError"]=explain_error(exc)
         logging.warning("Thiếu trường IFS %s", code, exc_info=True)
         payload["regional"] = {}
 
-if state.get("scan_enabled") and payload.get("hours"):
+if state.get("scan_enabled") and payload.get("hours") and not payload.get("loadRegional") and not payload.get("backup"):
     try:
         cycle=now.replace(hour=now.hour//6*6,minute=0,second=0,microsecond=0).isoformat()
         payload["circulation"]=scan(cycle,site["lat"],site["lon"],get_3h_cycle_key(now),payload.get("regional",{}))
-    except Exception:
+    except Exception as exc:
         logging.warning("Thiếu lưới hoàn lưu",exc_info=True)
-        payload["gridError"]=True
+        payload["gridError"]=explain_error(exc)
+        state.scan_enabled=False
 
 event = panel(**payload, key="sb_dashboard", default=None)
 if event and event.get("id") != state.get("event_id"):
     state.event_id = event.get("id")
-    if event.get("scan") and event.get("code")==code:
+    if event.get("regional") and event.get("code")==code:
+        state.loaded_key=event["regional"]
+        st.rerun()
+    elif event.get("scan") and event.get("code")==code:
         state.scan_enabled=True
         st.rerun()
     elif event.get("docs") and doc.is_file():

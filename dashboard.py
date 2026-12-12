@@ -76,3 +76,45 @@ def build(forecasts, lat, now, saved, observations):
                           obs=[obs.get("visibility_m"),obs.get("temperature_2m"),
                                obs["estimated_cloud_base_ft"]*.3048 if obs.get("estimated_cloud_base_ft") is not None else None]))
     return [data[dt] for dt in sorted(data)], pairs
+
+
+def explain_error(exc):
+    import requests
+    if isinstance(exc,requests.HTTPError) and exc.response is not None:
+        status=exc.response.status_code
+        if status==429:
+            return "Open-Meteo đã giới hạn lượt gọi (HTTP 429). Hãy chờ trước khi thử lại."
+        if status>=500:
+            return f"Máy chủ nguồn đang gặp lỗi (HTTP {status})."
+        return f"Nguồn dữ liệu đã từ chối yêu cầu (HTTP {status})."
+    if isinstance(exc,requests.Timeout):
+        return "Quá thời gian chờ phản hồi từ Open-Meteo."
+    if isinstance(exc,requests.ConnectionError):
+        return "Máy chủ SANBAY không kết nối được với Open-Meteo."
+    if isinstance(exc,ValueError):
+        return "Dữ liệu trả về trống hoặc không hợp lệ."
+    return f"Lỗi xử lý {type(exc).__name__}. Xem nhật ký Streamlit để kiểm tra."
+
+
+def last_snapshot(code,now,db_path=DB_PATH):
+    """Đọc một lần lưu gần nhất, đúng sân bay. Không ghi lại thành dự báo mới."""
+    from datetime import datetime
+    start=int(now.replace(minute=0,second=0,microsecond=0).timestamp())
+    with sqlite3.connect(db_path) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='forecast_snapshots'").fetchone():
+            return [],""
+        rows=db.execute("""
+        SELECT captured_epoch,wind_unit,payload_json FROM forecast_snapshots
+        WHERE airport_code=? AND record_type='snapshot' AND target_epoch>=?
+          AND captured_epoch BETWEEN ? AND ?
+        ORDER BY captured_epoch DESC,target_epoch ASC""",
+        (code,start,int(now.timestamp())-6*3600,int(now.timestamp())))
+        stamp=None
+        forecasts=[]
+        for captured,unit,raw in rows:
+            if stamp is None: stamp=captured
+            if captured!=stamp:break
+            fc=_dict_to_forecast(dict(json.loads(raw),wind_unit=unit))
+            forecasts.append(convert_forecast_wind(fc,"kmh"))
+    if not forecasts:return [],""
+    return forecasts,datetime.fromtimestamp(stamp,now.tzinfo).strftime("%H:%M %d/%m/%Y")
