@@ -43,3 +43,31 @@ class SharedGridTests(TestCase):
         del g[pts[0]]['d850']
         self.assertNotIn('div850',s.cell_profile(g,pts))
         with self.assertRaises(ValueError):s.decode(self.items[::-1])
+
+    def test_triangle_only_with_one_terrain_corner(self):
+        corners=s.box(19.9,105.4)
+        for missing in range(4):
+            frame={pt:dict(p=1000,ps=990,rh925=60+10*(i%2),s925=5,d925=270)
+                   for i,pt in enumerate(corners)}
+            frame[corners[missing]]=dict(p=1000,ps=914)
+            profile=s.cell_profile(frame,corners)
+            dx=5*111200*s.math.cos(s.math.radians(18.5))
+            self.assertAlmostEqual(profile["triangle925"],-21600*5*10/dx)
+            self.assertNotIn("advrh925",profile)
+            _,reports=s.report({self.stamp:frame},19.9,105.4)
+            self.assertEqual(sum(q[1]==-2 for q in reports[self.stamp]["checks"]),4)
+            frame[corners[missing]]=dict(ps=980)
+            self.assertNotIn("triangle925",s.cell_profile(frame,corners))
+            frame[corners[missing]]=dict(p=1000,ps=914)
+            frame[corners[(missing+1)%4]]=dict(ps=912)
+            self.assertNotIn("triangle925",s.cell_profile(frame,corners))
+
+    def test_terrain_850_and_unknown_pressure(self):
+        pts=s.box(21.7167,104.8833)
+        frame={pt:dict(p=1000,ps=990) for pt in pts}
+        frame[pts[0]]["ps"]=760
+        frame[pts[1]]["ps"]=None
+        _,reports=s.report({self.stamp:frame},21.7167,104.8833)
+        flags={q[0]:q[1] for q in reports[self.stamp]["checks"]}
+        self.assertEqual(flags["Hội tụ 850 hPa"],-2)
+        self.assertEqual(flags["Hội tụ 700 hPa"],-1)

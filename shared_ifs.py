@@ -79,6 +79,20 @@ def cell_profile(frame,corners):
                 if key in profile:
                     de,dn=diff([p[key] for p in pts])
                     profile["adv"+key]=-21600*(u*de/dx+v*dn/dy)
+    # One terrain-masked corner leaves a right triangle. Only use the
+    # two observed edges. Never extrapolate the missing corner or the site.
+    terrain = [i for i,p in enumerate(pts) if p.get("ps") is not None and p["ps"]<=925]
+    if len(terrain)==1:
+        valid = [i for i in range(4) if i not in terrain]
+        if all((pts[i].get("ps") or 0)>925 and pts[i].get("rh925") is not None
+               and uv(pts[i],925) is not None for i in valid):
+            origin=3-terrain[0]
+            east,west = origin|1,origin&2
+            north,south = origin|2,origin&1
+            east_grad=(pts[east]["rh925"]-pts[west]["rh925"])/dx
+            north_grad=(pts[north]["rh925"]-pts[south]["rh925"])/dy
+            u,v=map(mean,zip(*(uv(pts[i],925) for i in valid)))
+            profile["triangle925"]=-21600*(u*east_grad+v*north_grad)
     return profile
 
 
@@ -154,6 +168,20 @@ def report(frames,lat,lon):
         split,checks=tests(a,profiles.get(prev,{}),g)
         blocked=[f"{lat}°B {lon}°Đ ({g[lat,lon]['ps']:.0f} hPa)" for lat,lon in corners
                  if g.get((lat,lon),{}).get("ps") is not None and g[lat,lon]["ps"]<=925]
+        # Match only the levels actually needed by each regional check.
+        for check in checks[split:]:
+            if check[1]!=-1:
+                continue
+            label=check[0]
+            for level in (925,850,700,200):
+                if str(level) not in label and not (level==850 and label=="Ẩm thấp, khô tầng giữa"):
+                    continue
+                masked=[f"{y}°B {x}°Đ" for y,x in corners
+                        if 0 < (g.get((y,x),{}).get("ps") or 9999) <= level]
+                if masked:
+                    check[1]=-2
+                    check[2]=f"Mực {level} hPa nằm tại hoặc dưới mặt đất mô hình ở "+", ".join(masked)+". Không đủ bốn góc để đánh giá toàn ô."
+                    break
         rows[t]=dict(blocked=blocked,split=split,checks=checks,profile=a,corners=corners,count=len(g),total=25,
                      grid=[[y,x,p['p'],p.get('d850'),p.get('s850')] for (y,x),p in sorted(g.items(),reverse=True)])
     return profiles,rows
