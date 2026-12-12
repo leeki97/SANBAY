@@ -1,4 +1,4 @@
-BẢN 25 ĐIỂM DÙNG CHUNG • Xem NHAN_DIEN_HINH_THE.txt để cập nhật.
+SANBAY_WEB • Cấu hình Supabase theo README.md trước khi sử dụng.
 
 SANBAY | Giao diện dự báo theo giờ
 
@@ -9,7 +9,7 @@ thư mục chứa app.py, chạy lần lượt hai lệnh sau.
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
 
-Cần kết nối tới Open-Meteo. Giữ nguyên cả thư mục panel và mos_models.json.
+Cần kết nối tới Supabase. Giữ nguyên cả thư mục panel và mos_models.json.
 Không cần cài Node.js. Khi cập nhật ứng dụng cũ, sao lưu trước và giữ
 weather_history_24h.db ở thư mục chạy nếu muốn tiếp tục dùng lịch sử.
 Nếu đã tùy chỉnh airports.py, đối chiếu cấu hình trước khi thay thế.
@@ -37,8 +37,9 @@ giờ dự báo từ hiện tại. Cực trị hiển thị lần xuất hiện 
 lịch sử. Không có kết nối METAR trực tiếp trong gói này. Các giờ không có
 nguồn bổ sung có thể dùng Best Match. Mưa, mây và các trường ngoài tầm
 nhìn vẫn dùng quy tắc dự phòng có sẵn của SANBAY khi thiếu đầu vào.
-• Trang kiểm tra lại dữ liệu mỗi 5 phút khi đang mở. Dự báo được lưu đệm
-theo chu kỳ 3 giờ. Tải lại không ép API tạo dự báo mới.
+
+KHO DỰ BÁO
+Chọn Đọc lại từ kho để xem bản mới nhất có trong Supabase. Xem README.md.
 
 ĐỐI CHIẾU QUAN TRẮC
 Tải mẫu trong mục Đối chiếu quan trắc. Dùng CSV UTF-8, phân cách bằng dấu
@@ -68,9 +69,7 @@ Chọn ngày để xem chênh áp, gió, nhiệt, ẩm và chuyển động th�
 Các khoảng 6 giờ dùng giờ Việt Nam. Khi xem một phần ngày, các trị số chỉ
 tính cho những giờ nằm trong khoảng đã chọn. Các mốc quá khứ bị loại
 khỏi phân tích hình thế. Trị số chưa đủ dữ liệu không được ngoại suy.
-Phần vùng dùng một truy vấn bổ sung Open-Meteo ECMWF IFS 0,25° gồm 25
-điểm, lưu đệm theo chu kỳ 12 giờ. Truy vấn có thể tăng thời gian tải. Nếu lỗi,
-phần tác động sân bay vẫn hoạt động. Hệ số dự báo cũ không thay đổi.
+SANBAY_DATA lấy lưới IFS 25 điểm dùng chung.
 Giá trị trung bình gió gồm tốc độ trung bình và hướng trung bình tròn.
 Chênh áp và hội tụ được tính trên từng giờ trước khi lấy trung bình.
 Tham khảo tiêu chí ở mục Căn cứ và giới hạn nhận định. Chẩn đoán thử

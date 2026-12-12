@@ -1,19 +1,4 @@
-SANBAY • 25 ĐIỂM DÙNG CHUNG
-
-Cập nhật từ SANBAY_5_DIEM
-Giải nén gói vá vào thư mục chứa app.py, thay các tệp cùng tên và giữ
-nguyên thư mục panel. Kiểm tra có tệp mới shared_ifs.py cạnh app.py.
-Giữ airports.py, meteo_limit.py và cơ sở dữ liệu hiện có. Khởi động lại
-Streamlit một lần. Với bản cũ khác, dùng gói đầy đủ và xem HUONG_DAN.txt.
-
-Sử dụng
-Mở dự báo cho sân bay, sau đó nhấn Xem hình thế · 25 điểm dùng chung.
-Ứng dụng yêu cầu lưới khi người dùng mở tính năng. Chu kỳ tính theo giờ
-Việt Nam từ 00h đến trước 12h và từ 12h đến trước 00h. Đây là chu kỳ
-bộ nhớ đệm, không phải giờ phát hành mô hình. Các sân bay dùng chung
-lưới trong cùng tiến trình Streamlit. Khởi động lại hoặc chạy nhiều
-máy chủ có thể làm tăng số lần tải. Trong chu kỳ, đổi sân bay vẫn
-cần lấy dữ liệu dự báo riêng nếu chưa có trong bộ nhớ đệm.
+Xem hướng dẫn cài đặt ở README.md.
 
 Thông số
 Một yêu cầu IFS 0,25° tới Open-Meteo cho 25 điểm mẫu cách nhau 5°.
@@ -32,9 +17,3 @@ MOS của sân bay. Lưới thưa có thể bỏ qua hệ thống nhỏ, đặc 
 núi. Không xác định chính xác front, trục rãnh, tâm bão hay cấp bão.
 Đối chiếu bản tin khí tượng hàng không chính thức trước khi sử dụng.
 
-Hạn mức
-Một lần tải 25 điểm dùng nhiều điểm hơn bản 5 điểm nếu chỉ xem một
-sân bay. Khi nhiều sân bay được xem, cùng lưới được tái sử dụng.
-Một yêu cầu HTTP có thể tính nhiều lượt API. Nếu gặp 429, đợi hết
-thời gian hiển thị. Không liên tục tải lại hoặc khởi động lại ứng dụng.
-Ảnh minh họa lấy từ thử nghiệm với dữ liệu đã lưu.
