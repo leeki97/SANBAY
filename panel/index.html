@@ -7,7 +7,7 @@
 <button id="home" title="Về giờ hiện tại">Bây giờ</button>
 <button id="open" aria-label="Mở cài đặt và tải dữ liệu"><svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><path d="M2 6h5m4 0h11M2 18h11m4 0h5"/><circle cx="9" cy="6" r="2.4"/><circle cx="15" cy="18" r="2.4"/></svg></button>
 </div></header>
-<main><div id="loading" role="status">Đang tải dự báo…</div>
+<main><div id="quota" hidden role="status"></div><div id="loading" role="status">Đang tải dự báo…</div>
 <div hidden id="content"><div id="backup" hidden role="status"></div>
 <div class="line"><span id="updated"></span><button id="legend" aria-label="Chú thích màu">ⓘ Chú thích</button></div>
 <div id="ranges" class="tabs"></div>
@@ -16,7 +16,7 @@
 <div id="scope"></div>
 <div id="summary"></div>
 <section id="synoptic"><div class="line"><h2>Dự báo hình thế</h2><small id="period"></small></div>
-<div id="regionalPanel">
+<button id="fetchRegion" hidden>Xem hình thế quanh sân bay</button><div id="regionalPanel">
 <div class="line"><strong>Nhận diện hoàn lưu khu vực</strong><button id="scan">Quét hình thế</button></div>
 <p id="scanStatus" role="status">Lưới IFS 212 điểm · Các mốc 00, 06, 12, 18 giờ Việt Nam.</p>
 <div id="gridPanel" hidden><div class="line"><select id="frame" aria-label="Mốc phân tích"></select><label><input type="checkbox" id="every"> Xem mọi tiêu chí</label></div>

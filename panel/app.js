@@ -21,6 +21,26 @@ function selectTabs(id,names,active,cb){
  $(id).innerHTML=names.map((s,i)=>`<button class="${i===active?"on":""}" aria-pressed="${i===active}">${s}</button>`).join("");
  [...$(id).children].forEach((el,i)=>el.onclick=()=>cb(i));
 }
+let pauseTimer, pauseUntil=0;
+function paused(){return Date.now()<pauseUntil}
+function showPause(info){
+ clearInterval(pauseTimer);
+ pauseUntil=Date.now()+(info?.seconds||0)*1000;
+ const box=$("quota");
+ function tick(){
+  const n=Math.ceil((pauseUntil-Date.now())/1000);
+  for(const id of ["retry","again","reload","fetchRegion"]){
+   const button=$(id);if(button)button.disabled=n>0;
+  }
+  $("scan").disabled=n>0||gridPending;
+  box.hidden=n<=0;
+  if(n<=0){clearInterval(pauseTimer);return}
+  box.textContent=(info.server?"Open-Meteo yêu cầu chờ":"SANBAY tạm nghỉ sau lỗi 429, chưa rõ giờ mở hạn mức")+
+   " · Có thể thử lại sau "+Math.floor(n/60)+" phút "+(n%60)+" giây.";
+ }
+ tick();
+ if(paused())pauseTimer=setInterval(tick,1000);
+}
 function request(code){
  pending=code;
  $("content").hidden=true;$("loading").hidden=false;$("loading").textContent="Đang tải dự báo…";
@@ -37,7 +57,7 @@ window.addEventListener("message",e=>{
  if(pending&&pending!==a.code){$("site").value=pending;return}
  pending="";
  $("site").value=a.code;
- if(a.error){clearInterval(timer);$("loading").hidden=false;$("loading").innerHTML=esc(a.error)+' <button id="retry">Thử lại</button>';$("retry").onclick=()=>request(a.code);$("content").hidden=true;return}
+ if(a.error){clearInterval(timer);data=null;gridPending=false;$("loading").hidden=false;$("loading").innerHTML=esc(a.error)+' <button id="retry">Thử lại</button>';$("retry").onclick=()=>request(a.code);$("content").hidden=true;showPause(a.pause);return}
  if(data?.code!==a.code){day="";archiveObs={};$("file").value="";$("report").textContent="";$("past").checked=false;window.scrollTo(0,0)}
  const preserve=data?.code===a.code&&current===a.now.slice(0,13)+":00";
  data=a;current=a.now.slice(0,13)+":00";
@@ -52,13 +72,14 @@ window.addEventListener("message",e=>{
  $("docs").hidden=!a.docs;
  $("hint").hidden=pref("hint","yes")==="no";
  refresh(preserve);clearInterval(timer);
- if(a.loadRegional){
+ $("fetchRegion").hidden=!a.regionalKey||!!a.backup;
+ $("fetchRegion").onclick=()=>{
+  $("fetchRegion").disabled=true;
   $("outlook").textContent="Đang tải trường khí tượng trên cao…";
-  send({code:a.code,regional:a.loadRegional});
- }else if(a.regionalError){
-  const note=document.createElement("p");note.textContent="Hình thế khu vực · "+a.regionalError;$("outlook").prepend(note);
- }
- timer=setInterval(()=>{if(!document.hidden&&!pending)send({code:data.code})},300000);
+  send({code:a.code,regional:a.regionalKey});
+ };
+ showPause(a.pause);
+ timer=setInterval(()=>{if(!document.hidden&&!pending&&!paused()&&!gridPending)send({code:data.code})},300000);
 });
 $("site").onchange=()=>request($("site").value);
 $("open").onclick=()=>$("menu").showModal();

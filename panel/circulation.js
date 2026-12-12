@@ -3,7 +3,7 @@ let gridPending=false;
 function renderGrid(){
  const grid=data.circulation;
  const el=$("scan"),status=$("scanStatus"),panel=$("gridPanel");
- el.disabled=!!(data.loadRegional||data.backup||gridPending);
+ el.disabled=!!(paused()||data.backup||gridPending);
  if(data.backup){panel.hidden=true;el.hidden=true;status.textContent="Bản lưu chỉ gồm dự báo tại sân bay.";return}
  if(!gridPending)status.textContent="Lưới IFS 212 điểm · Các mốc 00, 06, 12, 18 giờ Việt Nam.";
  el.onclick=()=>{
@@ -12,7 +12,7 @@ function renderGrid(){
  };
  if(!grid){
   panel.hidden=true;el.hidden=false;
-  if(data.gridError){gridPending=false;el.disabled=false;status.textContent="Chưa tải được lưới. "+data.gridError}
+  if(data.gridError){gridPending=false;el.disabled=paused();status.textContent="Chưa tải được lưới. "+data.gridError}
   return;
  }
  gridPending=false;el.hidden=true;

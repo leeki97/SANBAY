@@ -81,3 +81,5 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 #field svg{display:block;max-width:550px;width:100%;margin:auto;cursor:pointer;font-size:11px;fill:#304f63}
 @media(max-width:640px){#regionalPanel{padding:8px}#regionalPanel .line{font-size:13px;gap:6px}.signal summary{font-size:13px}}
 #backup{padding:10px;background:#fff3cb;border-radius:8px;color:#723e08}#loading{padding:12px}
+
+#quota{background:#fff2d7;color:#754304;padding:12px;border-radius:10px;margin:10px auto}#fetchRegion{margin-top:8px}button:disabled{cursor:wait}
