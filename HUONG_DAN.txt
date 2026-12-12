@@ -1,3 +1,5 @@
+BẢN NHẬN DIỆN HOÀN LƯU • Xem NHAN_DIEN_HINH_THE.txt để cập nhật.
+
 SANBAY | Giao diện dự báo theo giờ
 
 CÀI ĐẶT
@@ -29,8 +31,8 @@ trước đó nếu có dữ liệu. Nhấn Bây giờ để trở về đầu k
 giờ liền trước. Chạm, kéo hoặc dùng phím mũi tên để đọc biểu đồ.
 • Dấu — ở tầm nhìn là thiếu giá trị hợp lệ. ≥10 km là giá trị bị giới hạn
 trên ở các trạm hiệu chỉnh. Các mức màu chỉ để đọc nhanh, không dùng
-thay ngưỡng khai thác. Nhận định chia khoảng đã chọn thành tối đa bốn
-đoạn. Cực trị hiển thị lần xuất hiện đầu tiên khi bằng nhau.
+thay ngưỡng khai thác. Phần hình thế chia theo ngày và các khung 6 giờ. Chỉ xét các
+giờ dự báo từ hiện tại. Cực trị hiển thị lần xuất hiện đầu tiên khi bằng nhau.
 • Nguồn MOS là hiệu chỉnh thống kê tại trạm. IFS + METAR dựa trên METAR
 lịch sử. Không có kết nối METAR trực tiếp trong gói này. Các giờ không có
 nguồn bổ sung có thể dùng Best Match. Mưa, mây và các trường ngoài tầm
@@ -55,7 +57,23 @@ Nếu chưa có lịch sử, cần giữ tệp SQLite và mở ứng dụng ở 
 trước giờ cần đối chiếu. Không tự phát sinh dữ liệu khi ứng dụng đóng.
 
 KIỂM TRA
-python -m unittest test_dashboard
+python -m unittest
 Kiểm tra giờ thiếu tầm nhìn, giao năm và tách nguồn quan trắc với dự báo.
 Kiểm tra chức năng không xác nhận độ chính xác dự báo thực tế.
 Không dùng thay thế bản tin khí tượng hàng không chính thức.
+
+DỰ BÁO HÌNH THẾ
+Nếu đã dùng SANBAY_GIAO_DIEN, cập nhật app.py, synoptic.py, circulation.py và cả thư mục
+panel rồi khởi động lại. Giữ lại cơ sở dữ liệu lịch sử và cấu hình sân bay.
+Chọn ngày để xem chênh áp, gió, nhiệt, ẩm và chuyển động thẳng đứng.
+Các khoảng 6 giờ dùng giờ Việt Nam. Khi xem một phần ngày, các trị số chỉ
+tính cho những giờ nằm trong khoảng đã chọn. Các mốc quá khứ bị loại
+khỏi phân tích hình thế. Trị số chưa đủ dữ liệu không được ngoại suy.
+Phần vùng dùng một truy vấn bổ sung Open-Meteo ECMWF IFS 0,25° gồm năm
+điểm, lưu đệm theo chu kỳ. Truy vấn có thể tăng thời gian tải. Nếu lỗi,
+phần tác động sân bay vẫn hoạt động. Hệ số dự báo cũ không thay đổi.
+Giá trị trung bình gió gồm tốc độ trung bình và hướng trung bình tròn.
+Chênh áp và hội tụ được tính trên từng giờ trước khi lấy trung bình.
+Tham khảo tiêu chí ở mục Căn cứ và giới hạn nhận định. Chẩn đoán thử
+nghiệm không xác định chính xác front, rãnh hay tâm áp. Ảnh chụp là
+minh họa với dữ liệu đã lưu, không phải bản tin đang có hiệu lực.
