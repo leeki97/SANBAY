@@ -15,7 +15,18 @@
 <label><input id="past" type="checkbox"> Giờ đã qua</label><small id="count"></small></div>
 <div id="scope"></div>
 <div id="summary"></div>
-<div class="overview"><section><h2>Nhận định <small id="period"></small></h2><div id="outlook"></div></section>
+<section id="synoptic"><div class="line"><h2>Dự báo hình thế</h2><small id="period"></small></div>
+<div id="regionalPanel">
+<div class="line"><strong>Nhận diện hoàn lưu khu vực</strong><button id="scan">Quét hình thế</button></div>
+<p id="scanStatus" role="status">Lưới IFS 212 điểm · Các mốc 00, 06, 12, 18 giờ Việt Nam.</p>
+<div id="gridPanel" hidden><div class="line"><select id="frame" aria-label="Mốc phân tích"></select><label><input type="checkbox" id="every"> Xem mọi tiêu chí</label></div>
+<div id="scanText"></div><div id="reports"></div>
+<details id="gridDetails"><summary>Lưới khí áp và gió 850 hPa</summary>
+<div id="field"></div><p id="readGrid"></p>
+<p>Chạm điểm để xem số liệu. Màu cam là áp thấp hơn, xanh là áp cao hơn trong cùng mốc. Mũi tên chỉ chiều gió thổi tới. Vòng đen đánh dấu điểm lưới gần sân bay.</p></details>
+<p>Các quy tắc thử nghiệm chỉ sàng lọc tín hiệu. Không dùng để kết luận có hoặc không có bão, áp thấp nhiệt đới, vị trí front hay trục rãnh. Cần đối chiếu bản tin chính thức.</p></div></div>
+<div id="outlook"></div></section>
+<div class="overview">
 <section><h2>Cực trị <small>trong kỳ đã chọn</small></h2><div id="extremes"></div></section></div>
 <section class="hourly"><div class="line"><h2>Dự báo từng giờ</h2><select id="group" aria-label="Nhóm số liệu"><option>Tổng hợp</option><option>Mưa và dông</option><option>Nhiệt và ẩm</option><option>Mây và gió</option></select></div>
 <div id="hint" hidden>Chạm vào một giờ để xem chi tiết. Rê trên biểu đồ để đọc giá trị. <button id="dismiss">Đã hiểu</button></div>
@@ -36,4 +47,4 @@
 <button id="reload">Tải lại dự báo</button></dialog>
 <dialog id="key"><form method="dialog"><button class="close" aria-label="Đóng">×</button></form>
 <h2>Tầm nhìn</h2><div id="colors"></div><p>Màu hỗ trợ đọc số liệu, không phải tiêu chuẩn khai thác bay. Mũi tên so với giờ liền trước. Dấu — là thiếu dữ liệu.</p></dialog>
-<script src="chart.js"></script><script src="app.js"></script></body></html>
+<script src="circulation.js"></script><script src="synoptic.js"></script><script src="chart.js"></script><script src="app.js"></script></body></html>

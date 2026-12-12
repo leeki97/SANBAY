@@ -83,7 +83,7 @@ function refresh(keep=false){
  $("scope").textContent=ref?ref.kind+" · "+full(ref.stamp)+(ref.stamp===current?" · Giờ hiện tại":""):"Chưa có dữ liệu cho khoảng đã chọn.";
  $("summary").innerHTML=ref?cards(ref):"";
  $("period").textContent=view.length?full(view[0].stamp)+" – "+full(view.at(-1).stamp):"";
- $("outlook").innerHTML=outlook();$("extremes").innerHTML=extremes();
+ renderSynoptic();renderGrid();$("extremes").innerHTML=extremes();
  index=Math.max(0,view.findIndex(r=>r.stamp===(keep?selected:ref?.stamp)));
  renderTable(keep);renderChart();compare();
  const counts=key=>{const c=new Map;for(const r of view)c.set(r[key],1+(c.get(r[key])||0));return [...c].map(([k,v])=>esc(k)+" ("+v+" giờ)").join(" · ")};
@@ -115,23 +115,6 @@ function extremes(){
  const time=!r||(!r[k]&&d>0)||r.cap&&k==="v"?"":n&&date(r.stamp)===date(end[n].stamp)?stamp(r.stamp).slice(0,2)+"–"+full(end[n].stamp):full(r.stamp);
  return `<div class="pair">${name}<b>${r?f(r):"—"}</b><small>${time}</small></div>`;
  }).join("");
-}
-function outlook(){
- if(!view.length)return "—";
- let html="",step=Math.ceil(view.length/4);
- for(let i=0;i<view.length;i+=step){
-  const part=view.slice(i,i+step),v=extreme("v",-1,part),rain=extreme("a",1,part),ts=extreme("ts",1,part);
-  const a=part[0].stamp,b=part.at(-1).stamp;
-  const label=date(a)===date(b)?(date(a)+"<br>"+a.slice(11,13)+(a===b?"h":"–"+b.slice(11,13)+"h")):a.slice(11,13)+"h "+date(a)+" –<br>"+b.slice(11,13)+"h "+date(b);
-  const text=[v?(v.cap?"Tầm nhìn từ 10 km": "Tầm nhìn thấp nhất "+vis(v)+" lúc "+stamp(v.stamp)+(date(a)!==date(b)?" ngày "+date(v.stamp):"")):"Thiếu tầm nhìn"];
-  if(part.some(r=>r.wx.includes("Sương mù")))text.push("có thể có sương mù");
-  if(part.some(r=>r.wx.includes("Mưa phùn")))text.push("có thể mưa phùn");
-  if(rain.a>0)text.push("mưa đến "+fmt(rain.a,1)+" mm/giờ");
-  if(ts.ts>=30)text.push("dông đến "+fmt(ts.ts)+"%");
-  html+=`<div class="event"><strong>${label}</strong><span>${text.join(", ")}.</span></div>`;
- }
- const missing=view.filter(r=>!ok(r.v)).length;
- return html+(missing?`<small>Thiếu tầm nhìn ${missing}/${view.length} giờ. Cực trị chỉ tính trên giờ có số liệu.</small>`:"");
 }
 function detail(r){
  const fields=[
