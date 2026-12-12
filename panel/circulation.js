@@ -3,13 +3,16 @@ let gridPending=false;
 function renderGrid(){
  const grid=data.circulation;
  const el=$("scan"),status=$("scanStatus"),panel=$("gridPanel");
+ el.disabled=!!(data.loadRegional||data.backup||gridPending);
+ if(data.backup){panel.hidden=true;el.hidden=true;status.textContent="Bản lưu chỉ gồm dự báo tại sân bay.";return}
+ if(!gridPending)status.textContent="Lưới IFS 212 điểm · Các mốc 00, 06, 12, 18 giờ Việt Nam.";
  el.onclick=()=>{
   gridPending=true;el.disabled=true;status.textContent="Đang tải trường IFS khu vực. Bạn vẫn có thể xem bảng dự báo.";
   send({code:data.code,scan:true});
  };
  if(!grid){
   panel.hidden=true;el.hidden=false;
-  if(data.gridError){gridPending=false;el.disabled=false;status.textContent="Chưa tải được lưới. Có thể thử lại sau."}
+  if(data.gridError){gridPending=false;el.disabled=false;status.textContent="Chưa tải được lưới. "+data.gridError}
   return;
  }
  gridPending=false;el.hidden=true;

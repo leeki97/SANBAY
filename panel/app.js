@@ -37,16 +37,27 @@ window.addEventListener("message",e=>{
  if(pending&&pending!==a.code){$("site").value=pending;return}
  pending="";
  $("site").value=a.code;
- if(a.error){$("loading").hidden=false;$("loading").innerHTML=esc(a.error)+' <button id="retry">Thử lại</button>';$("retry").onclick=()=>request(a.code);$("content").hidden=true;return}
+ if(a.error){clearInterval(timer);$("loading").hidden=false;$("loading").innerHTML=esc(a.error)+' <button id="retry">Thử lại</button>';$("retry").onclick=()=>request(a.code);$("content").hidden=true;return}
  if(data?.code!==a.code){day="";archiveObs={};$("file").value="";$("report").textContent="";$("past").checked=false;window.scrollTo(0,0)}
  const preserve=data?.code===a.code&&current===a.now.slice(0,13)+":00";
  data=a;current=a.now.slice(0,13)+":00";
  $("loading").hidden=true;$("content").hidden=false;
- $("updated").textContent="Cập nhật "+a.updated.replace(/\/\d{4}$/,"")+" · UTC+7";
+ $("backup").hidden=!a.backup;
+ if(a.backup){
+  $("backup").innerHTML=esc(a.backup)+" Đang dùng bản lưu lúc "+esc(a.updated)+" (UTC+7). "+'<button id="again">Thử lại</button>';
+  $("again").onclick=()=>request(a.code);
+ }
+ $("updated").textContent=(a.backup?"Lưu lúc ":"Cập nhật ")+a.updated.replace(/\/\d{4}$/,"")+" · UTC+7";
  $("clock").textContent="Giờ VN "+full(a.now);
  $("docs").hidden=!a.docs;
  $("hint").hidden=pref("hint","yes")==="no";
  refresh(preserve);clearInterval(timer);
+ if(a.loadRegional){
+  $("outlook").textContent="Đang tải trường khí tượng trên cao…";
+  send({code:a.code,regional:a.loadRegional});
+ }else if(a.regionalError){
+  const note=document.createElement("p");note.textContent="Hình thế khu vực · "+a.regionalError;$("outlook").prepend(note);
+ }
  timer=setInterval(()=>{if(!document.hidden&&!pending)send({code:data.code})},300000);
 });
 $("site").onchange=()=>request($("site").value);
