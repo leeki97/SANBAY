@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import math
+from meteo_limit import gate, Limited
 import re
 import time
 from dataclasses import dataclass, replace
@@ -1312,7 +1313,7 @@ def fetch_open_meteo(lat: float, lon: float, wind_unit: str = "kmh", cycle_key: 
     with requests.Session() as session:
         for attempt in range(max_retries):
             try:
-                response = session.get(OPEN_METEO_URL, params=params, timeout=req_timeout)
+                response = gate.get(OPEN_METEO_URL,session=session, params=params, timeout=req_timeout)
                 response.raise_for_status()
                 payload = response.json()
                 if not isinstance(payload, dict) or not (payload.get("hourly") or {}).get("time"):
@@ -1320,6 +1321,8 @@ def fetch_open_meteo(lat: float, lon: float, wind_unit: str = "kmh", cycle_key: 
                 payload["_fetched_at"] = datetime.now(ZoneInfo(TIMEZONE)).strftime("%H:%M %d/%m/%Y")
                 return payload
             except Exception as e:
+                if isinstance(e, Limited):
+                    raise
                 if isinstance(e, requests.HTTPError) and e.response is not None and 400 <= e.response.status_code < 500:
                     raise
                 last_exc = e
@@ -2133,7 +2136,7 @@ def _ifs_bundle(lat: float, lon: float, cycle_key: str, airport_code: str = "VVT
         "timezone": TIMEZONE, "forecast_days": FORECAST_DAYS,
         "wind_speed_unit": "kmh", "precipitation_unit": "mm", "models": "ecmwf_ifs",
     }
-    response = requests.get(OPEN_METEO_URL, params=params, timeout=15)
+    response = gate.get(OPEN_METEO_URL, params=params, timeout=15)
     response.raise_for_status()
     data = response.json()
     units = data["hourly_units"]
@@ -2215,7 +2218,7 @@ def get_processed_airport_forecasts(
     sources = {}
     if airport_code not in _LOCAL_VIS_CODES:
         try:
-            response = requests.get(OPEN_METEO_URL, params={
+            response = gate.get(OPEN_METEO_URL, params={
                 "latitude": lat, "longitude": lon, "timezone": TIMEZONE,
                 "forecast_days": FORECAST_DAYS, "wind_speed_unit": "kmh",
                 "hourly": local_weather.FIELDS, "models": ",".join(local_weather.MODELS),
@@ -2233,6 +2236,8 @@ def get_processed_airport_forecasts(
                 hours, corrections = _ifs_bundle(lat,lon,current_cycle+"-local1",airport_code,extended)
                 if hours:
                     break
+            except Limited:
+                break
             except (requests.RequestException, KeyError, ValueError, TypeError, ImportError, AttributeError):
                 continue
     for fc in parsed:

@@ -1,5 +1,6 @@
 """Các tín hiệu hoàn lưu, dùng chung trường IFS cho mọi sân bay."""
 import math
+from meteo_limit import gate, Limited
 from statistics import mean
 from datetime import datetime,timedelta
 import synoptic as syn
@@ -10,8 +11,10 @@ INNER={(y,x) for y in range(6,27,2) for x in range(98,119,2)}
 POINTS=sorted(WIDE|INNER)
 FIELDS=dict(syn.FIELDS)
 def query(pts):
+    fields=FIELDS if any(pt in INNER for pt in pts) else {
+        k:FIELDS[k] for k in ("pressure_msl","surface_pressure","temperature_850hPa","wind_speed_200hPa")}
     return dict(syn.params(20,105),latitude=",".join(str(y) for y,x in pts),
-                longitude=",".join(str(x) for y,x in pts),hourly=",".join(FIELDS),cell_selection="nearest")
+                longitude=",".join(str(x) for y,x in pts),hourly=",".join(fields),cell_selection="nearest")
 
 
 def decode(items, pts):
@@ -31,22 +34,24 @@ def decode(items, pts):
 
 def fetch_grid():
     import requests
-    from concurrent.futures import ThreadPoolExecutor
-    def part(i):
-        pts=POINTS[i:i+25]
+    def part(pts):
         try:
-            r=requests.get(OPEN_METEO_URL,params=query(pts),timeout=(5,30))
+            r=gate.get(OPEN_METEO_URL,params=query(pts),timeout=(5,30))
             r.raise_for_status()
             return decode(r.json(),pts),None
         except (requests.RequestException,ValueError,TypeError,KeyError,AttributeError) as exc:
             return {},exc
     times={}
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        errors=[]
-        for batch,error in pool.map(part,range(0,len(POINTS),25)):
-            if error is not None:errors.append(error)
-            for t,points in batch.items():
-                times.setdefault(t,{}).update(points)
+    errors=[]
+    groups=[sorted(INNER),sorted(WIDE-INNER)]
+    for pts in [group[i:i+25] for group in groups for i in range(0,len(group),25)]:
+        batch,error=part(pts)
+        if isinstance(error,Limited):
+            raise error
+        if error is not None:
+            errors.append(error)
+        for t,points in batch.items():
+            times.setdefault(t,{}).update(points)
     if not times:
         raise errors[0] if errors else ValueError("Không lấy được lưới IFS")
     return times

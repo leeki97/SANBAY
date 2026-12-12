@@ -1,0 +1,29 @@
+SANBAY • Xử lý Open-Meteo HTTP 429
+
+Bản cập nhật từ SANBAY_SUA_TAI hoặc SANBAY_HOAN_LUU
+Chép đè đúng cấu trúc thư mục của gói vá. Phải có tệp mới meteo_limit.py
+cạnh app.py. Giữ weather_history_24h.db và airports.py trên máy chủ nếu có.
+Khởi động lại Streamlit một lần để áp dụng bản sửa. Không khởi động lại
+liên tục vì sẽ mất bộ nhớ đệm và thời gian tạm dừng của tiến trình.
+
+Nếu cài mới, dùng gói đầy đủ và làm theo HUONG_DAN.txt.
+
+Cách dùng
+• Trang ưu tiên tải dự báo sân bay. Nhấn Xem hình thế quanh sân bay khi
+  cần phân tích 5 điểm. Chỉ nhấn Quét hình thế khi cần lưới 212 điểm.
+• Lưới ngoài giảm còn 4 trường cho những điểm không thuộc lưới trong.
+  Lưới trong giữ các trường cần cho 32 tiêu chí. Các nhóm điểm tải tuần
+  tự, vì vậy quét lần đầu có thể lâu hơn. Khi đã chọn quét, kết quả được
+  dùng lại trong chu kỳ. Đổi sân bay hoặc đổi chu kỳ cần chọn quét lại.
+• Khi nhận 429, các yêu cầu mới đến Open-Meteo trong cùng tiến trình
+  sẽ tạm dừng. Những yêu cầu đã gửi có thể vẫn hoàn tất. Ứng dụng đọc
+  Retry-After dạng số giây hoặc ngày giờ HTTP. Nếu thiếu thời gian hợp lệ,
+  SANBAY tự chờ 1, 3, 10, rồi tối đa 30 phút khi bị từ chối liên tiếp.
+  Đây là thời gian thử lại, không phải cam kết hạn mức đã được mở.
+• Khi hết đếm ngược, bấm Thử lại. Tránh liên tục tải lại trang.
+  Nếu còn 429, kiểm tra hạn mức của nguồn và nhật ký Streamlit.
+• Nếu từng lưu đúng sân bay trong 6 giờ qua và còn giờ hiệu lực, ứng dụng
+  có thể hiển thị dự báo đã lưu khi không lấy được dự báo mới. Khi máy chủ
+  khởi động lại hoặc bị thay thế, dữ liệu SQLite trên ổ tạm có thể mất.
+  Khi chỉ thiếu nguồn bổ sung, bảng chính vẫn có thể dùng Best Match.
+  Xem nguồn trong chi tiết từng giờ.

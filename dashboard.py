@@ -80,6 +80,9 @@ def build(forecasts, lat, now, saved, observations):
 
 def explain_error(exc):
     import requests
+    from meteo_limit import Limited
+    if isinstance(exc,Limited):
+        return "Open-Meteo giới hạn lượt gọi (HTTP 429)."
     if isinstance(exc,requests.HTTPError) and exc.response is not None:
         status=exc.response.status_code
         if status==429:

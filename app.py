@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 import synoptic
 import circulation
+from meteo_limit import gate
 import logging
 import streamlit.components.v1 as components
 
@@ -52,6 +53,9 @@ if isinstance(incoming,dict) and incoming.get("code") in sites and incoming.get(
     if incoming.get("regional"):
         state.loaded_key=incoming["regional"]
 code = state.get("active_site")
+scan_key=(code,now.date(),now.hour//6)
+if state.pop("scan_enabled",False):
+    state.scan_key=scan_key
 load_key=str(code)+get_3h_cycle_key(now)
 if code in sites:
     site = sites[code]
@@ -83,8 +87,8 @@ if code in sites:
         except Exception:
             logging.warning("Không có bản lưu khả dụng",exc_info=True)
 
-if payload.get("hours") and not payload.get("backup") and state.get("loaded_key")!=load_key:
-    payload["loadRegional"]=load_key
+if payload.get("hours") and not payload.get("backup") and state.get("loaded_key")!=load_key and state.get("scan_key")!=scan_key:
+    payload["regionalKey"]=load_key
 elif payload.get("hours") and not payload.get("backup"):
     try:
         payload["regional"] = regional(site["lat"],site["lon"],get_3h_cycle_key(now))
@@ -93,15 +97,16 @@ elif payload.get("hours") and not payload.get("backup"):
         logging.warning("Thiếu trường IFS %s", code, exc_info=True)
         payload["regional"] = {}
 
-if state.get("scan_enabled") and payload.get("hours") and not payload.get("loadRegional") and not payload.get("backup"):
+if state.get("scan_key")==scan_key and payload.get("hours") and not payload.get("loadRegional") and not payload.get("backup"):
     try:
         cycle=now.replace(hour=now.hour//6*6,minute=0,second=0,microsecond=0).isoformat()
         payload["circulation"]=scan(cycle,site["lat"],site["lon"],get_3h_cycle_key(now),payload.get("regional",{}))
     except Exception as exc:
         logging.warning("Thiếu lưới hoàn lưu",exc_info=True)
         payload["gridError"]=explain_error(exc)
-        state.scan_enabled=False
+        state.scan_key=None
 
+payload["pause"]=gate.status()
 event = panel(**payload, key="sb_dashboard", default=None)
 if event and event.get("id") != state.get("event_id"):
     state.event_id = event.get("id")
