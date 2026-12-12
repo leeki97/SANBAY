@@ -53,8 +53,11 @@ function renderGrid(){
   const triangle=ok(p.triangle925)?'<p><b>Bình lưu RH 925 hPa trên 3 góc</b> · '+(p.triangle925>0?"+":"")+numVN(p.triangle925,2)+' điểm %/6 giờ. Ước tính cho tam giác còn dữ liệu, không tính vào tín hiệu toàn ô.</p>':"";
   const upper=ok(p.rh850)||ok(p.s850)?'<p><b>Ô lưới ở 850 hPa</b> · '+[ok(p.rh850)?"RH "+fmt(p.rh850)+"%":"",ok(p.s850)?fmt(p.d850)+"° / "+numVN(wind(3.6*p.s850))+" "+wu():""].filter(Boolean).join(" · ")+"</p>":"";
   const surface=local?'<p><b>Dự báo tại '+esc(site.name)+'</b> · RH 2 m '+fmt(local.rh)+'% · T − Td '+numVN(local.spread)+' °C · Gió 10 m '+esc(local.dir)+' / '+spd(local.w)+' '+wu()+'</p>':"";
+  const slot=view.filter(r=>diff(r.stamp,frame.value)>=0&&diff(r.stamp,frame.value)<6);
+  const summary=synStats(slot);
+  const diagnosis='<div class="slotSummary"><b>'+synRange(slot)+' ngày '+date(frame.value)+' · '+summary.title+'</b><p>'+interpretation(slot,summary)+'</p><p>'+synImpact(slot)+'</p></div>';
   const context='<div class="localProfile">'+surface+upper+triangle+'</div>';
-  $("reports").innerHTML=context+trend+'<div class="synbody">'+group("Toàn lưới",checks.slice(0,f.split))+group("Ô chứa sân bay",checks.slice(f.split))+'</div>'+
+  $("reports").innerHTML=diagnosis+context+trend+'<div class="synbody">'+group("Toàn lưới",checks.slice(0,f.split))+group("Ô chứa sân bay",checks.slice(f.split))+'</div>'+
     '<details class="synHelp"><summary>Gió và nhiệt ẩm trung bình · '+region+'</summary>'+profile+'</details>';
   const ys=[26,21,16,11,6],xs=[96,101,106,111,116];
   const matrixEl=$("field");
