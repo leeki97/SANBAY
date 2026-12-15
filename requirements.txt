@@ -1,0 +1,5 @@
+streamlit[pdf]==1.68.0
+pandas>=2.1,<4
+requests>=2.31,<3
+tzdata>=2024.1
+python-docx>=1.1,<2

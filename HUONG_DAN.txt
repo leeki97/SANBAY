@@ -1,0 +1,82 @@
+SANBAY_WEB • Cấu hình Supabase theo README.md trước khi sử dụng.
+
+SANBAY | Giao diện dự báo theo giờ
+
+CÀI ĐẶT
+Dùng Python 3.11 hoặc 3.12. Giải nén vào thư mục mới. Mở terminal tại
+thư mục chứa app.py, chạy lần lượt hai lệnh sau.
+
+python -m pip install -r requirements.txt
+python -m streamlit run app.py
+
+Cần kết nối tới Supabase. Giữ nguyên cả thư mục panel và mos_models.json.
+Không cần cài Node.js. Khi cập nhật ứng dụng cũ, sao lưu trước và giữ
+weather_history_24h.db ở thư mục chạy nếu muốn tiếp tục dùng lịch sử.
+Nếu đã tùy chỉnh airports.py, đối chiếu cấu hình trước khi thay thế.
+Giữ nguyên thư mục docs_Khi_tuong_hang_khong/ chứa tài liệu riêng khi cập nhật.
+Mở Cài đặt → Tài liệu khí tượng hàng không. Gói mã không kèm tệp riêng.
+Chọn Hôm nay để xem 00h–23h Việt Nam, hoặc chọn ngày cụ thể.
+Bật 24 giờ đã qua để xem thêm lịch sử trước giờ hiện tại.
+Phần đánh giá từng ngày dùng tất cả mốc có sẵn trong ngày và liệt kê giờ thiếu.
+Bản trước nửa đêm đọc từ Supabase và được lưu đệm theo sân bay, theo ngày.
+Giờ đã qua là dự báo lưu hoặc mô hình, không phải quan trắc METAR.
+Khi dùng Streamlit Cloud, đưa đủ các tệp vào dự án và chọn app.py.
+Dữ liệu lịch sử SQLite có thể bị mất khi môi trường triển khai bị tạo lại.
+
+CÁCH ĐỌC
+• Chọn sân bay ở thanh trên. Nút bên phải mở đơn vị và tải CSV. Sân bay,
+đơn vị và lựa chọn ẩn hướng dẫn được nhớ trong trình duyệt nếu được phép.
+• Mặc định xem 24 giờ tính từ đầu giờ hiện tại theo giờ Việt Nam. Có thể
+chọn 48 giờ, 72 giờ, 5 hoặc 10 ngày. API cung cấp 10 ngày lịch tính từ
+0 giờ nên cuối kỳ có thể ít hơn 240 giờ. Ứng dụng ghi số giờ thực có.
+• Mốc đầu tiên từ giờ hiện tại trong khoảng được chọn là mốc tóm tắt.
+Chọn ngày để lọc toàn màn hình. Bật Giờ đã qua sẽ bổ sung tối đa 24 giờ
+trước đó nếu có dữ liệu. Nhấn Bây giờ để trở về đầu kỳ hiện tại.
+• Chạm một giờ để xem chi tiết, gồm nguồn và MOS khi có. Mũi tên so với
+giờ liền trước. Chạm, kéo hoặc dùng phím mũi tên để đọc biểu đồ.
+• Dấu — ở tầm nhìn là thiếu giá trị hợp lệ. ≥10 km là giá trị bị giới hạn
+trên ở các trạm hiệu chỉnh. Các mức màu chỉ để đọc nhanh, không dùng
+thay ngưỡng khai thác. Phần hình thế chia theo ngày và các khung 6 giờ.
+Cực trị hiển thị lần xuất hiện đầu tiên khi bằng nhau.
+• Nguồn MOS là hiệu chỉnh thống kê tại trạm. IFS + METAR dựa trên METAR
+lịch sử. Không có kết nối METAR trực tiếp trong gói này. Các giờ không có
+nguồn bổ sung có thể dùng Best Match. Mưa, mây và các trường ngoài tầm
+nhìn vẫn dùng quy tắc dự phòng có sẵn của SANBAY khi thiếu đầu vào.
+
+KHO DỰ BÁO
+Chọn Đọc lại từ kho để xem bản mới nhất có trong Supabase. Xem README.md.
+
+ĐỐI CHIẾU QUAN TRẮC
+Tải mẫu trong mục Đối chiếu quan trắc. Dùng CSV UTF-8, phân cách bằng dấu
+phẩy, số thập phân dùng dấu chấm. Không nạp trực tiếp chuỗi METAR hay PDF.
+
+icao,gio_vn,tam_nhin_m,nhiet_do_c,chan_may_m
+
+Mỗi dòng cho một giờ tròn dạng YYYY-MM-DDTHH:00 theo UTC+7. Dùng đúng mã
+trong danh sách sân bay. Đơn vị lần lượt là mét, độ C và mét. Để trống
+giá trị thiếu hoặc có giới hạn như CAVOK, 9999 hay ≥10 km. Không nhập
+nhầm độ cao trần mây thay cho chân mây. Mỗi giờ phải có ít nhất một
+giá trị đo. Dữ liệu nhập chỉ tồn tại trong trang đang mở.
+Phần này tra riêng 24 giờ gần đây, chỉ ghép dự báo đã lưu trước hoặc
+đúng giờ đích. Dự báo lưu sau giờ đích không dùng để tính sai lệch.
+Nếu chưa có lịch sử, cần giữ tệp SQLite và mở ứng dụng ở các thời điểm
+trước giờ cần đối chiếu. Không tự phát sinh dữ liệu khi ứng dụng đóng.
+
+KIỂM TRA
+python -m unittest
+Kiểm tra giờ thiếu tầm nhìn, giao năm và tách nguồn quan trắc với dự báo.
+Kiểm tra chức năng không xác nhận độ chính xác dự báo thực tế.
+Không dùng thay thế bản tin khí tượng hàng không chính thức.
+
+DỰ BÁO HÌNH THẾ
+Nếu đã dùng SANBAY_GIAO_DIEN, dùng gói đầy đủ rồi khởi động lại. Giữ lại cơ sở dữ liệu lịch sử và cấu hình sân bay.
+Chọn ngày để xem chênh áp, gió, nhiệt, ẩm và chuyển động thẳng đứng.
+Các khoảng 6 giờ dùng giờ Việt Nam. Khi xem một phần ngày, các trị số chỉ
+tính cho những giờ nằm trong khoảng đã chọn. Các mốc quá khứ bị loại
+khỏi phân tích hình thế. Trị số chưa đủ dữ liệu không được ngoại suy.
+SANBAY_DATA lấy lưới IFS 25 điểm dùng chung.
+Giá trị trung bình gió gồm tốc độ trung bình và hướng trung bình tròn.
+Chênh áp và hội tụ được tính trên từng giờ trước khi lấy trung bình.
+Tham khảo tiêu chí ở mục Căn cứ và giới hạn nhận định. Chẩn đoán thử
+nghiệm không xác định chính xác front, rãnh hay tâm áp. Ảnh chụp là
+minh họa với dữ liệu đã lưu, không phải bản tin đang có hiệu lực.

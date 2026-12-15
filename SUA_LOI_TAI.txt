@@ -1,0 +1,20 @@
+SANBAY • Sửa tải dữ liệu
+
+Nếu đang dùng SANBAY_HOAN_LUU, giải nén gói vá vào thư mục dự án, thay
+app.py, meteorology.py, dashboard.py, circulation.py và các tệp trong panel.
+Giữ nguyên weather_history_24h.db. Khởi động lại ứng dụng và tải lại trang.
+Nếu cài mới, dùng bản đầy đủ và xem HUONG_DAN.txt.
+
+Khi gặp lỗi
+• Bấm Thử lại nếu hết thời gian chờ. Không lưu kết quả rỗng do lỗi mạng.
+• HTTP 429 là nguồn đã giới hạn lượt gọi. Chờ trước khi thử lại.
+• HTTP 5xx là lỗi máy chủ nguồn. Thông báo thiếu dữ liệu tầng cao không
+  đồng nghĩa dự báo tại sân bay bị lỗi.
+• Dự báo sân bay hiển thị trước khi tải trường IFS. Quét 212 điểm theo
+  yêu cầu. Khi tải lưới lỗi, bấm Quét hình thế để thử lại.
+• Khi tải dự báo mới thất bại, ứng dụng chỉ dùng bản lưu đúng sân bay
+  trong tối đa 6 giờ kể từ lúc lưu và còn mốc giờ hiện tại hoặc tương lai.
+  Giờ lưu không phải giờ phát hành mô hình. Không ghi ngược thành dự báo mới.
+  Nếu không có lịch sử, ứng dụng hiển thị lỗi thay vì tự sinh số liệu.
+• Nếu vẫn lỗi, xem nhật ký ứng dụng Streamlit và đối chiếu mã sân bay,
+  thời điểm, thông báo trên trang. Không công khai khóa API hoặc thông tin đăng nhập.

@@ -1,0 +1,123 @@
+Xem hướng dẫn cài đặt ở README.md.
+
+Thông số
+Một yêu cầu IFS 0,25° tới Open-Meteo cho 25 điểm mẫu cách nhau 5°.
+Vĩ độ Bắc 6, 11, 16, 21, 26. Kinh độ Đông 96, 101, 106, 111, 116.
+Các biến mực cao được lọc theo áp suất bề mặt. Mỗi sân bay thuộc một
+ô có bốn góc. Trị số khu vực là trung bình bốn góc. Hướng gió lấy theo
+vectơ, chênh áp và đạo hàm không gian lấy từ hai cạnh đối diện.
+Khi một góc không có dữ liệu hợp lệ, chỉ tiêu cần trường đó sẽ để trống.
+Mốc phân tích cách nhau 6 giờ, nhận định ngày dùng các mốc có sẵn từ 00h đến 23h (UTC+7).
+Một ngày trước kỳ dự báo phục vụ so sánh, không phải quan trắc.
+
+Giới hạn
+23 tiêu chí thử nghiệm gồm 5 tiêu chí toàn lưới và 18 tiêu chí ô khu vực.
+Không dùng trường trung bình ô để hiệu chỉnh tầm nhìn, gió, mưa hoặc
+MOS của sân bay. Lưới thưa có thể bỏ qua hệ thống nhỏ, đặc biệt ở vùng
+núi. Không xác định chính xác front, trục rãnh, tâm bão hay cấp bão.
+Đối chiếu bản tin khí tượng hàng không chính thức trước khi sử dụng.
+
+
+Cách đọc bản tin
+Mỗi giờ được đối chiếu riêng với các tiêu chí. Tín hiệu cần đạt trên một
+nửa số giờ đánh giá (ngày lịch tính trên 24 giờ) và có ít nhất hai giờ liên tục. Các tín hiệu theo
+tầng được trình bày sau hệ thống khu vực. Trong cùng nhóm, ưu tiên tín hiệu
+kéo dài hơn. Khi bằng nhau, giữ thứ tự quy tắc và hiển thị cả các tín hiệu
+đi kèm. Các khoảng giờ trong mục giải thích cho biết khi nào chúng trùng nhau.
+Số giờ đạt không phải xác suất. Không suy ra độ chính xác từ số mốc có dữ liệu.
+Chưa kiểm định các nhãn hình thế với bộ bản đồ synop do dự báo viên phân loại.
+
+Mở Phân tích chuyên sâu rồi chọn Sơ đồ đẳng áp và gió 850 hPa. Đường cách
+2 hPa được nội suy tuyến tính theo tam giác từ bốn góc và trung bình ô.
+Các ô khuyết áp suất không được vẽ. Mũi tên hướng tới nơi gió thổi đến.
+Tốc độ và hướng gió thổi từ đâu được ghi trong bảng tương tác bên dưới.
+
+Phân biệt rìa áp cao phía Bắc
+Khi thiếu gió 850 hPa hoặc tốc độ dưới 1 m/s, chỉ gợi ý rìa nam áp cao nếu
+chênh áp Bắc–Nam trong ô từ 2 hPa, giữa 26°B và 16°B từ 3 hPa và gió
+925 hPa không cho tín hiệu trái chiều. Đây là suy luận hạn chế từ trường áp.
+Nếu có gió Bắc hoặc Đông Bắc ở 850 hPa, xét biến áp và biến đổi chênh áp
+trong 24 giờ để phân biệt mạnh lên, ổn định tương đối hoặc suy yếu.
+Dấu hiệu biến tính cần gió 850 chuyển từ Bắc hoặc Đông Bắc sang Đông
+hoặc Đông Nam, ấm lên ít nhất 1,5 °C và RH tăng ít nhất 5 điểm phần trăm
+lên từ 80%, áp giảm, đồng thời còn chênh áp phía Bắc. Chưa truy vết được
+quỹ đạo khối khí. Không mặc định nguồn gốc lục địa hay áp cao cận nhiệt.
+Mức tin cậy là đánh giá định tính theo quy tắc trong giao diện, chưa được
+kiểm định trên bộ nhãn hình thế độc lập.
+
+Đọc nhiều hình thế trong cùng một kỳ
+• Bản tin tóm tắt tín hiệu chính và các tín hiệu đi kèm. Mở “Vì sao có
+  nhận định này?” để xem giờ đạt từng tiêu chí, số giờ trùng nhau và
+  căn cứ. Hai dấu hiệu trong một ngày có thể xảy ra ở thời điểm khác nhau.
+• Đánh giá ngày tính trên 24 mốc. Mốc thiếu không được nội suy để đạt ngưỡng.
+  Các đoạn ngắn vẫn được xem riêng. Biến đổi so với hôm trước chỉ lấy các
+  cặp cùng giờ có giá trị, không lấy giờ gần nhất thay cho mốc thiếu.
+• Xoáy thuận/nghịch cần cực trị áp tại góc ô, chênh với cả bốn điểm kề
+  ít nhất 1 hPa cùng gió 850 hPa có thành phần tiếp tuyến đúng chiều
+  từ 1 m/s ở cả bốn phía. Không suy ra tâm bão, cấp bão hay quỹ đạo.
+• Dải hội tụ cần gió gặp nhau ở ít nhất hai kinh tuyến, kèm hội tụ và
+  ẩm ở 850 hPa, hội tụ ẩm và dòng lên tại 700 hPa. Rãnh có cấu trúc
+  giống rãnh gió mùa cần thêm rãnh Đông–Tây và chuyển hướng gió hai bên.
+• Đới gió diện rộng cần đủ sáu điểm tại hai hàng vĩ độ. Mỗi hàng cần
+  ít nhất hai điểm cùng cung gió với tốc độ từ 3 m/s. Trong một ô, bỏ
+  hướng gió đại diện khi độ lớn vectơ trung bình dưới 65% tốc độ trung bình.
+• Gió khô nóng tại trạm không tự xác nhận phơn. Đới gió mạnh 200 hPa
+  không xác định trục dòng xiết. Độ cao tăng về phía Đông ở 500 hPa
+  không tự xác nhận áp cao cận nhiệt. Chuyển gió lạnh không định vị front.
+• Ngưỡng chỉ là quy tắc thực nghiệm. Mức tin cậy không phải tỷ lệ đúng.
+  Đánh giá 968 khung 6 giờ từ một lưới lưu cho 22 vị trí chỉ kiểm tra
+  xử lý dữ liệu khu vực. Chưa có đối chứng hình thế độc lập cho các khung.
+• Kiểm thử cục bộ bằng python -m unittest và node test_patterns.cjs.
+
+Xếp vai trò theo mùa và địa hình
+Ứng dụng dùng giờ Việt Nam của từng mốc dự báo. Lịch dưới đây là quy ước
+thử nghiệm để xếp hạng, không phải ngày bắt đầu hay kết thúc gió mùa.
+• Bắc Bộ · đông 11–1, cuối đông và xuân 2–4, hè 5–9, giao mùa 10.
+• Bắc Trung Bộ · đông 12–1, cuối đông và xuân 2–4, hè 5–8, mưa thu 9–11.
+• Ven biển từ Đà Nẵng đến Cam Ranh · khô 1–3, giao mùa 4, hè 5–8,
+  mưa thu đông 9–12. Phan Rang và Phan Thiết dùng nhóm riêng với trọng
+  tâm mưa tháng 9–11, khô 12–4 và các tháng còn lại không ưu tiên hệ thống.
+• Tây Nguyên và Nam Bộ · mưa 5–10, khô 12–3, giao mùa 4 và 11.
+
+Chỉ xét những hệ thống đã đạt tiêu chí theo giờ. Tín hiệu ở 500–200 hPa
+và giáng khô 700 hPa là thông tin bổ sung trong bản tin tại sân bay. Các
+ứng viên còn lại được xét theo mức độ bằng chứng, số giờ trùng với hiện
+tượng liên quan, số giờ phù hợp với điều kiện địa phương, thời gian duy trì
+và cuối cùng là mùa. Nếu vẫn ngang nhau thì giữ thứ tự trong bộ tiêu chí.
+Một cơ chế như nghịch nhiệt có thể có vai trò chính với sương mà không
+xác định được hệ thống áp chi phối. Số giờ trùng nhau không xác nhận quan hệ
+nhân quả. Không hiệu chỉnh lại các giá trị dự báo hoặc tự sinh hiện tượng.
+
+Địa hình lấy từ phân loại sân bay trong airports.py. Cần từ hai giờ liên tiếp
+phù hợp để nêu tác động. Xét gió yếu ≤2 m/s, RH ≥90%, T−Td trong 0–2 °C
+vào đêm hoặc sáng sớm ở địa hình thấp. Ven biển xét gió trong cung từ biển
+theo giả định khu vực, ẩm và có mây thấp, sương hoặc mưa. Trên cao nguyên
+xét không khí gần bão hòa, mây thấp hoặc sương. Khi gió Tây nóng khô ở
+Trung Bộ chỉ nêu khả năng khuất gió. Chưa dùng mô hình độ cao chi tiết,
+hướng sườn núi hoặc quỹ đạo khối khí. Cần đối chiếu quan trắc tại sân bay.
+
+Tài liệu tham khảo về khí hậu vùng và sương ở thung lũng
+https://doi.org/10.1007/s00382-013-1976-5
+https://www.weather.gov/safety/fog-mountain-valley
+Kiểm tra quy tắc bằng node test_seasons.cjs và node test_patterns.cjs.
+
+Bản tóm tắt hình thế
+Khi xem nhiều ngày, thẻ đầu tóm tắt tối đa 24 giờ sắp tới trong kỳ. Chọn một ngày để đánh giá 00h–23h theo giờ Việt Nam. Mở Diễn biến từng ngày để xem từng khung 6 giờ.
+Tín hiệu chỉ ở tầng cao được tách khỏi tiêu đề. Gió 850 hPa duy trì có thể được mô tả khi tín hiệu phụ xuất hiện, nhưng không xác định nguồn gốc khối khí. Nếu số giờ trùng với thời tiết và điều kiện địa phương ngang nhau, ưu tiên cơ chế cụ thể trước mô tả hướng gió chung.
+Thẻ đầu nêu tối đa hai loại hiện tượng ưu tiên theo thứ tự dông, sương mù, mưa rào, mưa phùn, sương mờ. Mở Căn cứ và diễn biến trong kỳ để xem đầy đủ các đợt. Số giờ đạt tiêu chí biểu thị thời gian mô hình có dấu hiệu, không phải xác suất dự báo đúng.
+
+Sàng lọc không khí lạnh suy yếu và áp cao lệch Đông (thử nghiệm)
+Đánh giá ở ô có dữ liệu đối chiếu phía Bắc. Áp ở 26°B và chênh áp 26°B–16°B giảm ít nhất 1 hPa so với 24 giờ trước, đồng thời áp trong ô giảm. Để gọi là không khí lạnh suy yếu, kiểm tra thêm đợt tăng áp và giảm nhiệt ở 850 hPa (ít nhất 1,5 hPa và 1,5 °C) kèm gió Bắc hoặc Đông Bắc, chênh áp Bắc–Nam trong ô từ 1 hPa. So sánh mốc trước 12 giờ với trước 24 giờ, hoặc trước 24 giờ với trước 48 giờ khi có. Từ mốc lạnh đến hiện tại, áp giảm và nhiệt độ 850 hPa tăng lại ít nhất 1,5 °C, gió Bắc hoặc Đông Bắc giảm ít nhất 1 m/s, yếu dưới 1 m/s hoặc chuyển Đông, Đông Nam.
+Lệch Đông xét hiệu áp Đông trừ Tây ở 26°B chuyển từ không dương sang ít nhất 1 hPa và tăng ít nhất 1,5 hPa trong 24 giờ. Áp trong ô cao hơn về phía Đông. Khi nhận định kết hợp cần cả gió Đông hoặc Đông Nam ở 850 hPa trong cùng giờ. Nếu không có tín hiệu suy yếu, cần gió này và chênh áp Bắc–Nam toàn vùng từ 3 hPa, trong ô từ 1 hPa. Không theo dõi được quỹ đạo tâm áp. Các ngưỡng chưa hiệu chuẩn bằng quan trắc.
+
+Nâng cấp phân tích nhiều tầng và diễn biến
+So sánh cùng giờ hôm trước (giờ Việt Nam). Tóm tắt xu thế cần cùng chiều ở ít nhất 75% số giờ đạt tiêu chí, trên nửa số giờ toàn kỳ và có hai giờ liền nhau. Khi thiếu dữ liệu hoặc tín hiệu trái chiều, bỏ dòng xu thế. Chi tiết vẫn có thể nêu chênh lệch trung bình của các cặp hợp lệ.
+Ngưỡng thử nghiệm để mô tả biến đổi gồm độ sâu rãnh hoặc vùng áp 0,5 hPa, độ cao tương đối 500 hPa 10 m, tốc độ gió tầng thấp 1 m/s, gió 200 hPa 3 m/s, vận tốc đứng 700 hPa 0,02 m/s, hội tụ hoặc phân kỳ 0,3 × 10⁻⁵ s⁻¹, độ ẩm 5 điểm phần trăm, chênh nhiệt nghịch nhiệt 0,5 °C. Mô tả đại lượng thay đổi, tránh suy ra cường độ toàn hệ thống.
+Rãnh mặt đất cần một trục duy nhất trong hai hàng hoặc cột được xét và đủ hai dải ba điểm cho từng trục. Với xoáy hoặc vùng cao, đối chiếu điểm lưới có hoàn lưu. Nếu vị trí thay đổi nhất quán, chỉ nêu hai vị trí tín hiệu, không nội suy đường đi. Lưới 5° không xác định cấp bão, tâm bão hay quỹ đạo.
+Dòng Tây Nam cần phủ diện rộng, có gió tại sân bay, tầng 850 và 700 hPa cùng hướng và ẩm, phù hợp mùa tại khu vực mới nêu khả năng liên quan gió mùa. Không xác nhận ngày bắt đầu hay kết thúc mùa. Dải hội tụ ẩm có thể kèm phân kỳ 200 hPa, chưa đủ nhận dạng dải hội tụ nhiệt đới. Xoáy tầng thấp được đối chiếu với độ ẩm và dòng lên. Vùng cao 500 hPa cần điểm cao hơn bốn điểm kề ít nhất 10 m và gió xoáy nghịch cả bốn phía. Chưa định vị toàn bộ áp cao cận nhiệt đới.
+Tín hiệu phụ trên thẻ tóm tắt phải trùng tín hiệu chính và điều kiện liên quan tại sân bay ít nhất hai giờ liền. Kiểm tra đồng thời hội tụ ẩm, dòng lên với mưa hoặc dòng giáng với nóng khô. Trùng thời gian không xác nhận nguyên nhân. Địa hình chỉ hỗ trợ giải thích, không tự xác nhận phơn, sương hay mưa. Các quy tắc này không sửa số liệu tầm nhìn, mưa hay quan trắc.
+Kiểm thử bằng python -m unittest, node test_patterns.cjs, node test_seasons.cjs, node test_evolution.cjs.
+
+Bản V3 · Nhận định mặt đất
+Khi thiếu hệ thống chính hoặc chỉ thấy đới gió, kiểm tra trường áp riêng tại các sân bay từ 16°B trở lên. Cần đủ ba lát cắt gần sân bay. Trên kinh tuyến gần nhất và ít nhất một kinh tuyến liền kề, áp quy về mực biển ở 26°B cao hơn 21°B và ở 21°B cao hơn 16°B, tổng chênh lệch từ 3 hPa. Cùng giờ, chênh áp Bắc–Nam trong ô từ 1 hPa và toàn lưới 26°B–16°B từ 3 hPa. Phải đạt trên nửa số giờ, có hai giờ liền nhau. Chỉ gợi ý rìa nam vùng áp cao phía Bắc, độ tin cậy hạn chế. Không tự suy ra tâm áp, nguồn gốc lạnh, suy yếu hay lệch Đông. Quy tắc thử nghiệm, chưa hiệu chuẩn bằng quan trắc.
+Thẻ tóm tắt hiện đủ từng đợt của năm nhóm hiện tượng theo ngày, thay cho giới hạn hai hiện tượng trước đây.
