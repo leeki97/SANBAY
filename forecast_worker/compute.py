@@ -13,7 +13,7 @@ from forecast_engine.shared_ifs import decode as decode_grid
 from forecast_engine.nowcast import visibility_3h
 from model_fields import POINTS
 
-FORMULA_VERSION = "vvtx-v52-cloud-rain-1"
+FORMULA_VERSION = "all-vis-3h-exp1"
 SITES = {site["code"]: site for site in AIRPORT_DATABASE.values()}
 
 
