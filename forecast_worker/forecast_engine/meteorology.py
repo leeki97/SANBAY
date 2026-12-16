@@ -1509,7 +1509,6 @@ def calibrate_visibility_and_wind(
     if fc.visibility_raw is None or not math.isfinite(fc.visibility_raw):
         return
     vis = fc.visibility_raw
-    min_vis = 200.0
     spread = dewpoint_spread(fc.temperature_2m, fc.dew_point_2m)
     rain_amount = max(fc.precipitation, fc.rain, fc.showers)
     saturation_weight = (
@@ -1551,7 +1550,6 @@ def calibrate_visibility_and_wind(
             # Chuyển dần sang mốc 800 m sẵn có khi xu thế mạnh và gần bão hòa.
             fog_target -= fog_trend * max(0.0, fog_target - 800.0)
             vis = vis * (1.0 - fog_risk_w) + fog_target * fog_risk_w
-            min_vis = clamp(vis, 0.0, min_vis)
         else:
             clear_boost_w = smooth_weight(spread, 2.5, 7.0) * dry_w
             boost_m = (4200.0 if is_dry_season else 2800.0) if terrain in ("valley_basin", "delta") else 1800.0
@@ -1573,9 +1571,8 @@ def calibrate_visibility_and_wind(
             if weight > 0.0:
                 drizzle_vis = fc.visibility_raw - weight * max(0.0, fc.visibility_raw - target_m)
                 vis = min(vis, drizzle_vis)
-                min_vis = min(min_vis, max(0.0, drizzle_vis))
 
-    fc.visibility_m = clamp(vis, min_vis, 35000.0)
+    fc.visibility_m = clamp(vis, 0.0, 35000.0)
 
 
 def process_forecast_models(
@@ -1583,6 +1580,7 @@ def process_forecast_models(
     wind_unit: str | None = None,
     airport_cfg: Dict[str, Any] | None = None,
     vvtx_hours: dict | None = None,
+    low_hours: dict | None = None,
 ) -> List[HourlyForecast]:
     cfg = airport_cfg or {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 6.0, "lat": 20.0}
     terrain = cfg.get("terrain", "delta")
@@ -1643,6 +1641,11 @@ def process_forecast_models(
         if not fc.station_calibrated and fc.visibility_raw is not None and 0 <= fc.visibility_raw < 5000:
             fc.visibility_m = min(fc.visibility_m, fc.visibility_raw)
 
+
+        low = (low_hours or {}).get(parse_local_dt(fc.forecast_time))
+        if low and (not math.isfinite(fc.visibility_m) or low[0] < fc.visibility_m):
+            fc.visibility_m, fc.vis_source = low
+            fc.vvtx_calibrated = fc.station_calibrated = fc.mos_visibility = False
 
         fc.precipitation, fc.rain, fc.showers = _filter_trace_rain(
             fc.precipitation, fc.rain, fc.showers, fc.relative_humidity_2m,
@@ -2129,7 +2132,7 @@ def format_trough_latitude_summary(scan_result: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _ifs_bundle(data, airport_code, extended, ground=None) -> tuple:
+def _ifs_bundle(data, airport_code, extended) -> tuple:
     """Hiệu chỉnh IFS từ phản hồi đã lưu và ghép theo giờ Việt Nam."""
     units = data["hourly_units"]
     if (data.get("utc_offset_seconds") != 25200 or units["visibility"] != "m"
@@ -2138,13 +2141,6 @@ def _ifs_bundle(data, airport_code, extended, ground=None) -> tuple:
             or units["wind_speed_10m"] not in ("km/h", "m/s")):
         return {}, {}
     h = data["hourly"]
-    # Tra theo thời gian thực để không nối nhầm hai mốc khi API thiếu giờ.
-    raw_by_hour = {}
-    for stamp, value in zip(h["time"], h["visibility"]):
-        try:
-            raw_by_hour[parse_local_dt(stamp)] = float(value)
-        except (TypeError, ValueError, AttributeError):
-            continue
     hours, corrections = {}, {}
     for i, stamp in enumerate(h["time"]):
         try:
@@ -2177,18 +2173,8 @@ def _ifs_bundle(data, airport_code, extended, ground=None) -> tuple:
                 wind_speed=h["wind_speed_10m"][i], wind_unit=units["wind_speed_10m"],
                 precipitation_mm=h["precipitation"][i],
             )
-            candidate = predict_visibility(
-                airport_code, [raw_by_hour.get(dt + timedelta(hours=k)) for k in (-1, 1)],
-                **inputs,
-            )
-            if airport_code == "VVTX" and candidate < 1000:
-                from .visibility_vvtx import estimate_vvtx
-                base = estimate_vvtx(apply_local_fog=False, **inputs)
-                candidate = fog_context.refine(candidate, base, raw,
-                    [raw_by_hour.get(dt+timedelta(hours=k)) for k in (-2,-1,1,2)],
-                    round(inputs["temperature_c"]-inputs["dewpoint_c"],3),
-                    (ground or {}).get(dt,{}))
-            hours[dt] = candidate
+            # Xét giờ kề chung cho mọi sân bay, tránh áp dụng hai lần tại VVTX.
+            hours[dt] = predict_visibility(airport_code, (), **inputs)
         except (IndexError, KeyError, TypeError, ValueError, AttributeError, OverflowError):
             continue
     return hours, corrections
@@ -2213,12 +2199,18 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh"):
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             pass
     ground = fog_context.surface(raw_data)
+    by_time = {parse_local_dt(k): v for k, v in ground.items()}
+    low_hours = {}
+    for label, data in (("Best Match", inputs["best_match"]), ("IFS", inputs.get("ifs"))):
+        if data:
+            for dt, item in fog_context.low_visibility(data, label, parse_local_dt, by_time).items():
+                if dt not in low_hours or item[0] < low_hours[dt][0]:
+                    low_hours[dt] = item
     parsed = parse_forecasts(raw_data)
     hours, corrections = {}, {}
     if inputs.get("ifs") is not None:
         hours, corrections = _ifs_bundle(
             inputs["ifs"], airport_code, inputs["ifs_extended"],
-            {parse_local_dt(k):v for k,v in ground.items()} if airport_code=="VVTX" else None,
         )
     for fc in parsed:
         if fc.forecast_time in sources:
@@ -2236,7 +2228,13 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh"):
         fc.wind_speed_10m = result["wind"]
         fc.wind_gusts_10m = max(fc.wind_speed_10m,fc.wind_gusts_10m)
         fc.wind_direction_10m = result["deg"]
-    processed = process_forecast_models(parsed, airport_cfg=airport_cfg, vvtx_hours=hours)
+    for fc in parsed:
+        dt = parse_local_dt(fc.forecast_time)
+        if (0 <= fc.visibility_raw < 200 and
+                (dt not in low_hours or fc.visibility_raw < low_hours[dt][0])):
+            low_hours[dt] = (fc.visibility_raw, fc.vis_source)
+    processed = process_forecast_models(parsed, airport_cfg=airport_cfg, vvtx_hours=hours,
+                                        low_hours=low_hours)
     for fc in processed:
         if not math.isfinite(fc.visibility_raw):
             fc.visibility_raw = None

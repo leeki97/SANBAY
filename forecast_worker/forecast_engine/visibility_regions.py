@@ -8,7 +8,7 @@ SUPPORTED = frozenset(models()) | {"VVPL"}
 def predict(code, adjacent_m, **inputs):
     if code == "VVTX":
         from .visibility_vvtx import estimate_vvtx
-        return estimate_vvtx(adjacent_m=adjacent_m, **inputs)
+        return estimate_vvtx(apply_local_fog=False, **inputs)
     if code in LOCAL_CODES:
         from .visibility_stations import estimate_station
         return estimate_station(code, **inputs)

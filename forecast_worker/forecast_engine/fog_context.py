@@ -45,27 +45,89 @@ def wet(row):
             or row.get("change",0) >= .02)
 
 
-def refine(candidate, base, raw, neighbors, spread, ground):
-    """VVTX only. Never erase a direct low IFS forecast or generate missing hours."""
-    if raw < 1000 or candidate >= 1000 or base <= candidate:
-        return candidate
-    a,b,c,d = neighbors
-    def low(v):
-        return valid(v) and 0 <= v <= 2000
-    sustained = (low(raw) or (low(a) and low(b)) or (low(c) and low(d))
-                 or (low(b) and low(c)))
-    # Bỏ hiệu ứng lan từ một giờ đơn lẻ khi lớp sát đất chưa đủ ẩm.
-    if not sustained and spread > (.9 if wet(ground) else .5):
-        return base
-    # Nội suy liên tục. 525 m là trung vị METAR VVTX dưới 1 km.
-    # Không suy ra mức cực thấp chỉ vì giờ bên cạnh có tầm nhìn rất thấp.
-    if candidate < 200:
-        adjusted = 525 + .25*candidate
-    elif candidate < 500:
-        adjusted = 575 + .5*(candidate-200)
-    else:
-        adjusted = 725 + .55*(candidate-500)
-    return min(base,adjusted)
+def low_visibility(data, source, parse, ground):
+    """Thử nghiệm cho mọi trạm. Chỉ dùng mốc gốc trong cùng phản hồi."""
+    h, units = data.get("hourly", {}), data.get("hourly_units", {})
+    if units.get("visibility") != "m" or data.get("utc_offset_seconds", 25200) != 25200:
+        return {}
+    times = h.get("time") or []
+    def read(key, i, unit):
+        values = h.get(key) or ()
+        if units.get(key) != unit or i >= len(values) or not valid(values[i]):
+            return None
+        return values[i]
+
+    raw = {}
+    for i, stamp in enumerate(times):
+        try:
+            dt = parse(stamp)
+        except (TypeError, ValueError, AttributeError):
+            continue
+        v = read("visibility", i, "m")
+        if v is not None and 0 <= v <= 200000:
+            raw[dt] = (i, v)
+
+    result = {}
+    step = timedelta(hours=1)
+    for dt, (i, v) in raw.items():
+        if v < 200:
+            result[dt] = (v, source)
+            continue
+        if dt-step not in raw or dt+step not in raw:
+            continue
+        a, b = raw[dt-step], raw[dt+step]
+        # Nối một giờ tăng đột ngột. Chọn phía ít nghiêm trọng hơn.
+        target = max(a[1], b[1])
+        if target >= min(1000, v) or target <= 0:
+            continue
+        wind_unit = units.get("wind_speed_10m")
+        if wind_unit not in ("m/s", "km/h"):
+            continue
+        seq = []
+        for j in (a[0], i, b[0]):
+            t = read("temperature_2m", j, "°C")
+            td = read("dew_point_2m", j, "°C")
+            wind = read("wind_speed_10m", j, wind_unit)
+            rain = read("precipitation", j, "mm")
+            if None in (t, td, wind, rain) or not (-60 <= td <= t <= 60):
+                break
+            speed = wind / 3.6 if wind_unit == "km/h" else wind
+            if t-td > .8 or not 0 <= speed <= 6 or not 0 <= rain < .5:
+                break
+            seq.append((t, td, speed, rain))
+        if len(seq) != 3:
+            continue
+        t, td, speed, rain = seq[1]
+        if t-td > .5:
+            continue
+        codes = h.get("weather_code") or ()
+        code = codes[i] if i < len(codes) else None
+        if code not in (0,1,2,3,45,48,51,53,55,56,57):
+            continue
+        cloud = read("cloud_cover_low", i, "%")
+        sky = read("cloud_cover", a[0], "%")
+        surface_info = ground.get(dt, {})
+        dry = all(r[3] < .2 for r in seq)
+        if code in (45, 48):
+            kind = "sương mù"
+        elif code in (51,53,55,56,57) and cloud is not None and 80 <= cloud <= 100 and speed <= 3:
+            kind = "mưa phùn"
+        elif (dry and (dt.hour <= 7 or dt.hour >= 19) and max(r[2] for r in seq) <= 2
+              and sky is not None and 0 <= sky <= 55 and seq[0][0]-t >= .3
+              and (wet(surface_info) or t-td <= .2)):
+            kind = "bức xạ"
+        elif (dry and min(r[2] for r in seq) >= 2 and surface_info.get("skin", 100) < td
+              and td >= seq[0][1]):
+            directions = [read("wind_direction_10m", j, "°") for j in (a[0], i, b[0])]
+            if not all(d is not None and 0 <= d <= 360 for d in directions):
+                continue
+            if any(abs((d-directions[1]+180)%360-180) > 45 for d in directions):
+                continue
+            kind = "bình lưu"
+        else:
+            continue
+        result[dt] = (target, source + " · thử nghiệm 3 giờ · " + kind)
+    return result
 
 
 def annotate(rows, context, parse, fog, lat):
