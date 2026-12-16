@@ -68,7 +68,7 @@ window.addEventListener("message",e=>{
  pending="";
  $("site").value=a.code; $("docs").hidden=!a.docs;
  if(a.error){nav.hidden=true;clearInterval(timer);data=null;$("loading").hidden=false;$("loading").innerHTML=esc(a.error)+' <button id="retry">Thử lại</button>';$("retry").onclick=()=>request(a.code,true);$("content").hidden=true;return}
- if(data?.code!==a.code){day="";archiveObs={};$("file").value="";$("report").textContent="";$("past").checked=false;$("page").scrollTop=0}
+ if(data?.code!==a.code){siteVisManual=null;siteVisOff=false;$("siteVis3")?.remove();day="";archiveObs={};$("file").value="";$("report").textContent="";$("past").checked=false;$("page").scrollTop=0}
  const preserve=data?.code===a.code&&current===a.now.slice(0,13)+":00";
  data=a;current=a.now.slice(0,13)+":00";
  $("loading").hidden=true;$("content").hidden=false;
@@ -149,12 +149,83 @@ $("summary").onclick=e=>{
  type=Number(button.dataset.chart);
  renderChart();goToSection("charts");
 };
+// Từng sân bay · hiệu chỉnh theo quan trắc tại sân bay, chỉ trong phiên đang xem.
+function siteVisEstimate(obs, model, lead) {
+ if(!Number.isFinite(obs)||obs<0||obs>10000||!Number.isFinite(model)||model<0||
+    !Number.isInteger(lead)||lead<1||lead>3)return null;
+ const a=obs===9999?10000:obs, p=Math.min(10000,model);
+ if(p<200 && a>=p)return model;
+ if(a<1000) {
+  if(lead===1)return a;
+  const k=.05*(lead-1);
+  return Math.round(Math.exp((1-k)*Math.log(a+50)+k*Math.log(p+50))-50);
+ }
+ const w=[.85,.65,.45][lead-1];
+ return Math.round(w*a+(1-w)*p);
+}
+let siteVisManual=null, siteVisOff=false;
+function showSiteVis(){
+ let el=$("siteVis3");
+
+ if(!el){
+  el=document.createElement("details");el.className="box";el.id="siteVis3";el.style.marginTop="10px";
+  $("summary").after(el);
+  el.innerHTML=`<summary id="vvTitle">Tầm nhìn 3 giờ tới</summary>
+  <form id="vvForm" style="display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:10px 0">
+  <label>Giờ VN<br><select id="vvAt"></select></label>
+  <label>Tầm nhìn (m)<br><input required type="number" min="0" max="10000" step="1" inputmode="numeric" id="vvVal" style="width:116px;padding:9px;border-radius:7px;border:1px solid #9eb7c2;font:inherit"></label>
+  <button type="submit">Tính lại</button><button type="button" id="vvClear">Tắt</button></form>
+  <div id="vvResult" aria-live="polite"></div>
+  <small>Nhập số đo tại sân bay đang chọn đúng giờ tròn. Giờ đo giữ nguyên dự báo gốc, chỉ chỉnh 1–3 giờ sau. 9999 hoặc CAVOK quy về ≥10 km. Không nhập RVR. Số nhập chỉ dùng trong phiên này. Dự báo thử nghiệm, có thể bỏ sót thay đổi đột ngột.</small>`;
+  $("vvForm").onsubmit=e=>{
+   e.preventDefault();
+   if(!$("vvVal").value.trim())return;
+   siteVisManual={s:$("vvAt").value,a:Number($("vvVal").value),src:"Nhập tay"};
+   siteVisOff=false;refresh(true);
+  };
+
+ }
+ const times=[0,1,2].map(h=>new Date(Date.parse(current+"Z")-h*3600000).toISOString().slice(0,16));
+ const select=$("vvAt");
+ if(select.options[0]?.value!==current){
+  select.innerHTML=times.map(s=>`<option value="${s}">${full(s)}</option>`).join("");
+  $("vvVal").value="";
+ }
+ if(siteVisManual&&!times.includes(siteVisManual.s))siteVisManual=null;
+ const choices=[];
+ for(const s of times){
+  const a=archiveObs[s]?.[0], b=data.pairs?.find(r=>r.stamp===s)?.obs?.[0];
+  if(ok(a)&&a>=0&&a<=10000)choices.push({s,a,src:"CSV"});
+  else if(ok(b)&&b>=0&&b<=10000)choices.push({s,a:b,src:"Kho quan trắc"});
+ }
+ if(siteVisManual && choices.length && choices[0].s>siteVisManual.s)siteVisManual=null;
+ const obs=siteVisOff?null:(siteVisManual||choices[0]);
+ $("vvClear").textContent=siteVisOff?"Bật":"Tắt";
+ $("vvClear").onclick=()=>{siteVisManual=null;siteVisOff=!siteVisOff;$("vvVal").value="";refresh(true)};
+ const box=$("vvResult");
+ $("vvTitle").textContent="Tầm nhìn 3 giờ tới · Nhập quan trắc "+data.code;
+ if(!obs){box.textContent="Đang dùng dự báo gốc. Nhập tầm nhìn ngang theo mét hoặc tải CSV quan trắc tại mục Đối chiếu.";return}
+ const measured=obs.a===9999?10000:obs.a;
+ $("vvTitle").textContent=data.code+" · Đo "+full(obs.s)+" · "+(measured===10000?"≥10 km":measured+" m")+" · Dự báo 3 giờ tới";
+ const targets=rows.filter(r=>r.stamp>=current&&diff(r.stamp,obs.s)>=1&&diff(r.stamp,obs.s)<=3);
+ let body="";
+ for(const r of targets){
+  const v=siteVisEstimate(obs.a,r.v,diff(r.stamp,obs.s));
+  if(v===null || v===r.v || (v===10000 && r.v>=10000))continue;
+  r.siteVisOriginal=vis(r);r.siteVisSource=obs.s;
+  r.v=r.visibility_m=v;r.cap=v>=10000;r.vis_source="Thử nghiệm · đo "+stamp(obs.s)+" · gốc "+r.siteVisOriginal;
+  body+='<div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;padding:6px 0;align-items:center"><span>'+stamp(r.stamp)+'</span><span>'+esc(r.siteVisOriginal)+'</span><b>'+badge(r)+'</b></div>';
+ }
+ box.innerHTML=body?'<div>'+obs.src+' · '+full(obs.s)+' · '+(obs.a>=9999?"≥10 km":obs.a+' m')+'</div><div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;margin-top:10px"><b>Giờ</b><b>Gốc</b><b>Hiệu chỉnh</b></div>'+body+'<small>Mây, mưa và nhãn hiện tượng giữ nguyên. Nếu sương mù mới hình thành, số đo trước đó có thể khiến dự báo cao quá.</small>':"Không có thay đổi cho các giờ còn lại.";
+}
+
 function refresh(keep=false){
  const selected=view[index]?.stamp;
  rows=data.hours.map(f=>({...f,wx:f.mos_values?.fog_context?.kind==="Kèm mưa phùn"?"Sương mù · Mưa phùn":f.wx,v:f.visibility_m,cap:f.station_calibrated&&f.visibility_m>=10000,
   b:cloud(f.estimated_cloud_base_ft),top:cloud(f.estimated_cloud_top_ft),w:wind(f.wind_speed_10m),g:wind(f.wind_gusts_10m),
   dir:String(Math.round(f.wind_direction_10m)%360).padStart(3,"0")+"°",t:f.temperature_2m,td:f.dew_point_2m,
   rh:f.relative_humidity_2m,spread:f.temperature_2m-f.dew_point_2m,ts:f.thunder_probability,p:f.pop_calibrated,a:f.amount,low:f.cloud_cover_low}));
+ showSiteVis();
  const lengths=[24,48,72,120,240];
  selectTabs("ranges",["24 giờ","48 giờ","72 giờ","5 ngày","10 ngày"],day?-1:lengths.indexOf(range),i=>{range=lengths[i];day="";refresh()});
  const pool=rows.filter(r=>{const n=diff(r.stamp,current);return n<range&&n>=($("past").checked?-24:0)});
@@ -219,6 +290,7 @@ function detail(r){
  ["Độ ẩm 2 m",fmt(r.rh)+"%"],["T − Td",fmt(r.spread,1)+" °C"],["RH 850 / 700 hPa",fmt(r.relative_humidity_850hPa)+"% / "+fmt(r.relative_humidity_700hPa)+"%"],
  ["Gió đứng 700 hPa (+ lên)",fmt(r.vertical_velocity_700hPa,3)+" m/s"],["CAPE",fmt(r.cape)+" J/kg"],["Áp suất bề mặt",fmt(r.surface_pressure,1)+" hPa"],
  ["Nguồn tầm nhìn",r.vis_source==="IFS + METAR"?"IFS + METAR lịch sử":r.vis_source],["Nhiệt / gió",r.temp_source+" / "+r.wind_source]];
+ if(r.siteVisSource)fields.push(["Tầm nhìn gốc",r.siteVisOriginal],["Quan trắc dùng hiệu chỉnh",full(r.siteVisSource)]);
  const m=r.mos_values||{}, fog=m.fog_context||{};
  if(fog.kind)fields.push(["Sương mù · nhận dạng thử nghiệm",fog.kind]);
  if(ok(fog.rain6)||ok(fog.rain24))fields.push(["Mưa 6 giờ / 24 giờ",[fog.rain6,fog.rain24].map(v=>ok(v)?fmt(v,2)+" mm":"—").join(" / ")]);
@@ -298,7 +370,7 @@ $("csv").onclick=()=>{
  if(!view.length)return;
  const output=view.map(r=>{
   const {mos_values,...forecast}=data.hours[rows.indexOf(r)];
-  return {san_bay:data.code,...forecast,...Object.fromEntries(["wet","dz","ts","bkn","base","ceiling"].map(k=>["mos_"+k,mos_values?.[k]])),["gio_"+wu()]:spd(r.w),["giat_"+wu()]:spd(r.g),["chan_may_"+cu()]:fmt(r.b),["dinh_may_"+cu()]:fmt(r.top),gioi_han_10km:r.cap};
+  return {san_bay:data.code,...forecast,tam_nhin_hien_thi_m:r.v,gio_quan_trac_hieu_chinh:r.siteVisSource||"",...Object.fromEntries(["wet","dz","ts","bkn","base","ceiling"].map(k=>["mos_"+k,mos_values?.[k]])),["gio_"+wu()]:spd(r.w),["giat_"+wu()]:spd(r.g),["chan_may_"+cu()]:fmt(r.b),["dinh_may_"+cu()]:fmt(r.top),gioi_han_10km:r.cap};
  });
  const cols=Object.keys(output[0]);download(data.code+"_"+view[0].stamp.slice(0,10),[cols.join(","),...output.map(r=>cols.map(k=>'"'+String(r[k]??"").replaceAll('"','""')+'"').join(","))]);
 };
@@ -320,8 +392,8 @@ $("file").onchange=async e=>{
    parsed[s]=values;count++;
   }
   archiveObs=parsed;$("report").textContent="Đã đọc "+count+" dòng cho "+a.code+".";
- }catch{archiveObs={};$("report").textContent="Không nhận tệp. Kiểm tra mã sân bay, giờ VN tròn YYYY-MM-DDTHH:00, số liệu và cột theo mẫu."}
- compare();
+ }catch{if(a!==data)return;archiveObs={};$("report").textContent="Không nhận tệp. Kiểm tra mã sân bay, giờ VN tròn YYYY-MM-DDTHH:00, số liệu và cột theo mẫu."}
+ siteVisManual=null;siteVisOff=false;refresh(true);
 };
 function compare(){
  let body="";
@@ -335,3 +407,4 @@ function compare(){
  $("comparison").innerHTML=body?"<table><tr><th>Giờ</th><th>Yếu tố</th><th>Quan trắc</th><th>Dự báo</th><th>Sai lệch</th></tr>"+body+"</table>":"Chưa có cặp dự báo và quan trắc cùng sân bay, cùng giờ.";
 }
 post("componentReady",{apiVersion:1});
+
