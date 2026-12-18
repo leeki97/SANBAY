@@ -11,7 +11,7 @@ on:
       recompute:
         description: Tính lại kể cả khi phiên bản công thức đã được chạy
         type: boolean
-        default: true
+        default: false
   schedule:
     - cron: '24,54 * * * *'
 permissions:
