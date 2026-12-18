@@ -52,3 +52,33 @@ class Gate:
 
 
 gate=Gate()
+
+
+def transient(exc):
+    if isinstance(exc, Limited):
+        return False
+    if isinstance(exc, requests.HTTPError):
+        return getattr(exc.response, "status_code", None) in (408, 500, 502, 503, 504)
+    return isinstance(exc, (requests.Timeout, requests.ConnectionError,
+                            requests.exceptions.ChunkedEncodingError, ValueError))
+
+
+def download(label, url, params, parse, attempts=3, read=45, session=None):
+    """One retry budget, including malformed/truncated responses."""
+    for attempt in range(attempts):
+        if gate.status():
+            raise Limited("HTTP 429")
+        start = time.monotonic()
+        try:
+            response = gate.get(url, session=session, params=params, timeout=(15, read))
+            response.raise_for_status()
+            result = parse(response.json())
+            print(label, "OK", round(time.monotonic()-start, 1), "s", flush=True)
+            return result
+        except (requests.RequestException, ValueError) as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", "")
+            print(label, f"lần {attempt+1}/{attempts}", type(exc).__name__, status,
+                  round(time.monotonic()-start, 1), "s", flush=True)
+            if not transient(exc) or attempt+1 >= attempts or gate.status():
+                raise
+            time.sleep((6, 18)[attempt])
