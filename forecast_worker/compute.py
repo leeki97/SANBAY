@@ -39,17 +39,28 @@ def has_coverage(data, code, when):
 
 def publish(raw, products, codes, cycle=None, force=False, require_input=False):
     failed = False
+    skipped = written = 0
     for code in codes:
         name = GRID if code == "IFS25" else station_key(code, SITES[code])
         try:
-            record = raw.latest(name, cycle=cycle)
-            if not record:
+            stamp = raw.latest(name, metadata=True, cycle=cycle)
+            if stamp is None:
                 print(code, "· chưa có số liệu gốc", flush=True)
                 failed |= require_input
                 continue
-            inputs, stamp, input_cycle = record
             if not force and products.published(name, stamp, FORMULA_VERSION):
+                skipped += 1
                 continue
+            record = raw.latest(name, cycle=cycle)
+            if not record:
+                raise ValueError("Không còn bản gốc, kiểm tra lại ở lượt sau")
+            inputs, fetched, input_cycle = record
+            if fetched < stamp:
+                raise ValueError("Kho trả về dữ liệu cũ hơn mốc kiểm tra")
+            if fetched != stamp and not force and products.published(name, fetched, FORMULA_VERSION):
+                skipped += 1
+                continue
+            stamp = fetched
             data = calculate(inputs, code)
             # Lượt tính lại lịch sử giữ giờ thu ban đầu và không đẩy bản cũ
             # lên trước bản mới trong truy vấn của web.
@@ -57,10 +68,12 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
             if not has_coverage(data, code, reference):
                 raise ValueError("Sản phẩm không còn giờ dự báo hợp lệ")
             products.publish(name, data, stamp, input_cycle, FORMULA_VERSION)
+            written += 1
             print(code, "· đã lưu sản phẩm", stamp.isoformat(), FORMULA_VERSION, flush=True)
         except Exception as exc:
             print(code, "· chưa lưu sản phẩm:", type(exc).__name__, flush=True)
             failed = True
+    print("Đã xuất:", written, "· đã có, bỏ qua:", skipped, "· tổng:", len(codes))
     return not failed
 
 
