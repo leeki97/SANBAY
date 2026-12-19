@@ -23,7 +23,7 @@ header[data-testid=stHeader], [data-testid=stToolbar], [data-testid=stStatusWidg
 [data-testid=stVerticalBlock]{gap:0!important}
 iframe[title*="sanbay_panel"]{display:block;height:100vh!important;height:100dvh!important;width:100%!important;border:0}
 </style>""",unsafe_allow_html=True)
-panel = components.declare_component("sanbay_panel",path=str(Path(__file__).parent/"panel"))
+panel = components.declare_component("sanbay_panel_layers_v1",path=str(Path(__file__).parent/"panel"))
 sites = {v["code"]: dict(v, name=k.removeprefix("Sân bay ").split(" (")[0])
          for k,v in AIRPORT_DATABASE.items()}
 now = datetime.now(ZoneInfo(TIMEZONE))
@@ -56,7 +56,7 @@ def setting(name):
 
 
 @st.cache_data(ttl=300, max_entries=48, show_spinner=False)
-def cached(url, name, _key):
+def cached_regime_v1(url, name, _key):
     return Repository(url, _key).latest(name)
 
 
@@ -71,8 +71,8 @@ def fetch(name):
     if not key or key.startswith("sb_secret_"):
         raise SourceError("Cần cấu hình khóa đọc Supabase cho SANBAY.")
     if command.get("newAirport"):
-        cached.clear(url, name, key)
-    return cached(url, name, key)
+        cached_regime_v1.clear(url, name, key)
+    return cached_regime_v1(url, name, key)
 
 
 if code in sites:
