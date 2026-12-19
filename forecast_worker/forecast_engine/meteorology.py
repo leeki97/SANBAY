@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 from . import mos
-from . import fog_context
+from . import fog_context, regime_visibility
 
 from airports import (
     AIRPORT_DATABASE,
@@ -2180,7 +2180,7 @@ def _ifs_bundle(data, airport_code, extended) -> tuple:
     return hours, corrections
 
 
-def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh"):
+def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh", *, profiles=None):
     """Tính sản phẩm sân bay từ dữ liệu thô, không gọi Open-Meteo."""
     if airport_code == "VVPK":
         airport_code = "VVPL"
@@ -2241,6 +2241,7 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh"):
         if not math.isfinite(fc.visibility_m):
             fc.visibility_m = None
             fc.vis_source = "Thiếu dữ liệu"
+    regime_visibility.adjust(processed, airport_code, airport_cfg, ground, profiles or {}, parse_local_dt)
     fog_context.annotate(processed, ground, parse_local_dt, _fog_or_mist_code, lat)
     fetched_at = str(raw_data.get("_fetched_at", ""))
     return [convert_forecast_wind(fc, api_wind_unit) for fc in processed], fetched_at

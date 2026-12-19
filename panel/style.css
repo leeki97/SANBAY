@@ -265,3 +265,23 @@ body{display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:mi
  #table.compact .row{grid-template-columns:.8fr 1.42fr 1fr .9fr .7fr}
  #table.compact .badge{font-size:11.5px}
 }
+
+/* One view at a time, including narrow portrait screens. */
+#content [hidden]{display:none!important}
+#outlookGrid:not([hidden]){display:block}
+#jumps button{min-height:38px;font-weight:650}
+#jumps button[aria-current]{background:#e4faf6;color:#104846;box-shadow:none}
+#outlook .layers{margin:12px 0;border-block:1px solid var(--line)}
+.layers>div{display:grid;grid-template-columns:105px 1fr;gap:12px;padding:10px 0}
+.layers>div+div{border-top:1px solid var(--line)}
+.layers dt{font-weight:650;color:var(--teal)}
+.layers dd{margin:0;overflow-wrap:anywhere}
+#outlook .combination{background:#ecf8f6;border-left:3px solid #16847d;padding:12px 14px;border-radius:5px;color:var(--ink);font-size:15px}
+#outlook h3{font-size:18px;line-height:1.35;margin:12px 0}
+#slot{width:auto}
+@media(max-width:600px){
+ .layers>div{grid-template-columns:76px 1fr;gap:7px;font-size:13px}
+ #jumps button{font-size:12px}
+ #synoptic>.line{align-items:start;flex-wrap:wrap}
+}
+#hourDetails{margin:8px 0} #hourDetails>summary{color:#086b68;font-weight:600;cursor:pointer}

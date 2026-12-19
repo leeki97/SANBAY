@@ -7,10 +7,10 @@
 <button id="home" title="Về giờ hiện tại">Bây giờ</button>
 <button id="open" aria-label="Mở cài đặt và tải dữ liệu"><svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><path d="M2 6h5m4 0h11M2 18h11m4 0h5"/><circle cx="9" cy="6" r="2.4"/><circle cx="15" cy="18" r="2.4"/></svg></button>
 </div>
-<nav id="jumps" aria-label="Đi đến mục" hidden>
-<button data-target="top" aria-current="location">Tổng quan</button>
+<nav id="jumps" aria-label="Chọn nội dung" hidden>
+<button data-target="hourly" aria-current="page">Bảng giờ</button>
 <button data-target="synoptic">Hình thế</button>
-<button data-target="hourly">Bảng giờ</button>
+
 <button data-target="charts">Biểu đồ</button>
 <button data-target="verify">Đối chiếu</button>
 </nav></header>
@@ -25,7 +25,7 @@
 <select id="focusHour" aria-label="Giờ xem dự báo"></select>
 <button id="hourForward" aria-label="Tiến một giờ">›</button>
 <span id="scope"></span></div>
-<div id="summary"></div>
+<details id="hourDetails"><summary>Thông số giờ đã chọn</summary><div id="summary"></div></details>
 <div id="outlookGrid"><section id="synoptic"><div class="line"><h2>Dự báo hình thế</h2><small id="period"></small></div>
 <div id="outlook"></div>
 <details id="regionalPanel" hidden><summary>Phân tích chuyên sâu · Lưới 25 điểm</summary>
@@ -36,17 +36,16 @@
 <div id="isobars"></div><div id="field"></div><p id="readGrid"></p>
 <p>Các số trong lưới là khí áp quy về mực biển (hPa). Bốn ô có viền đậm bao quanh sân bay. Rê chuột hoặc chạm từng điểm để xem gió 850 hPa.</p></details>
 <p>Các quy tắc thử nghiệm chỉ sàng lọc tín hiệu. Không dùng để kết luận có hoặc không có bão, áp thấp nhiệt đới, vị trí front hay trục rãnh. Cần đối chiếu bản tin chính thức.</p></div></details></section>
-<div class="overview">
-<details id="peakBox" class="box"><summary>Cực trị trong kỳ</summary><div id="extremes"></div></details></div></div>
+</div>
 <section class="hourly" id="hourly"><div class="line"><h2>Dự báo từng giờ</h2><select id="group" aria-label="Nhóm số liệu"><option>Tổng hợp</option><option>Xem gọn</option><option>Mưa và dông</option><option>Nhiệt và ẩm</option><option>Mây và gió</option></select></div>
 <div id="hint" hidden>Chọn một giờ để xem chi tiết. <button id="dismiss">Đã hiểu</button></div>
 <div id="table"></div></section>
 <section id="charts"><h2>Diễn biến theo giờ</h2><div id="types" class="tabs"></div><div id="graph"></div></section>
-<details class="box" id="verify"><summary>Đối chiếu quan trắc</summary>
+<section class="box" id="verify"><h2>Đối chiếu quan trắc</h2>
 <p>Chỉ so sánh với dự báo đã lưu trước hoặc đúng giờ đích trong 24 giờ gần đây. Sai lệch bằng dự báo trừ quan trắc.</p>
 <label>Nạp CSV quan trắc METAR theo giờ Việt Nam <input type="file" id="file" accept=".csv,text/csv"></label>
 <p>Định dạng <button id="sample">Tải mẫu CSV</button> · Chỉ đọc trong trình duyệt. Để trống giá trị thiếu hoặc bị giới hạn.</p>
-<div id="report"></div><div id="comparison"></div></details>
+<div id="report"></div><div id="comparison"></div></section>
 <details class="box"><summary>Nguồn và phương pháp dự báo</summary><div id="sources"></div></details>
 <footer>SANBAY · Giờ Việt Nam (UTC+7) · Dữ liệu dự báo từ <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Không thay thế bản tin khí tượng hàng không chính thức.</footer><button id="backTop">↑ Về đầu trang</button>
 </div></main>

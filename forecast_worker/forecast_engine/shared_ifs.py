@@ -49,6 +49,7 @@ def cell_profile(frame,corners):
         if None in vectors:continue
         us,vs=zip(*vectors)
         u,v=mean(us),mean(vs)
+        profile[f"coherence{level}"] = math.hypot(u,v)/max(profile[f"s{level}"], 1e-6)
         if math.hypot(u,v)>.2:
             profile[f"d{level}"]=math.degrees(math.atan2(-u,-v))%360
         div=diff(us)[0]/dx+diff(vs)[1]/dy

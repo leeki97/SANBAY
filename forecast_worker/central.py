@@ -51,7 +51,7 @@ class Repository:
 
     def latest(self, name, metadata=False, *, cycle=None):
         params = dict(name=f"eq.{name}", limit=1, order="captured.desc",
-                      select="captured" if metadata else "captured,cycle,body")
+                      select="captured,cycle" if metadata else "captured,cycle,body")
         if cycle is not None:
             params["cycle"] = f"eq.{cycle}"
         rows = self.request("GET", params=params).json()
@@ -59,6 +59,8 @@ class Repository:
             return None
         row = rows[0]
         stamp = datetime.fromisoformat(row["captured"]).astimezone(TZ)
+        if metadata == "cycle":
+            return stamp, row["cycle"]
         return stamp if metadata else (decode(row["body"]), stamp, row["cycle"])
 
     def published(self, name, stamp, version):

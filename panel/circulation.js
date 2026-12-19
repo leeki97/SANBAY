@@ -1,10 +1,11 @@
 "use strict";
+const frameStart=t=>t.slice(0,11)+String(6*Math.floor(+t.slice(11,13)/6)).padStart(2,"0")+":00";
 function renderGrid(){
  const grid=data.circulation,status=$("scanStatus"),panel=$("gridPanel");
  $("regionalPanel").hidden=!grid;
  if(!grid)return;
  const frame=$("frame"),previous=frame.value;
- const times=view.map(r=>r.stamp).filter(t=>grid[t]);
+ const times=[...new Set(view.map(r=>frameStart(r.stamp)))].filter(t=>grid[t]);
  if(!times.length){
   panel.hidden=true;status.textContent="Khoảng đang xem chưa có mốc phân tích khu vực.";return;
  }

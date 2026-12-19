@@ -22,34 +22,28 @@ function selectTabs(id,names,active,cb){
  [...$(id).children].forEach((el,i)=>el.onclick=()=>cb(i));
 }
 const page=$("page"),nav=$("jumps");
-function goToSection(id){
- if(id==="top")page.scrollTop=0;
- else{
-  const section=$(id);
-  if(!section)return;
-  if(id==="verify")section.open=true;
-  if(id==="hourly")revealHour();
-  page.scrollTop+=section.getBoundingClientRect().top-page.getBoundingClientRect().top-10;
- }
- updateJumps();
-}
+let section="hourly";
 function updateJumps(){
- if(nav.hidden)return;
- let active="top";
- const top=page.getBoundingClientRect().top+28;
  for(const button of nav.children){
-  const target=$(button.dataset.target);
-  if(target&&target.getBoundingClientRect().top<=top)active=target.id;
- }
- if(page.scrollHeight>page.clientHeight&&page.scrollTop+page.clientHeight>=page.scrollHeight-2)active="verify";
- for(const button of nav.children){
-  if(button.dataset.target===active)button.setAttribute("aria-current","location");
+  const id=button.dataset.target, active=id===section;
+  $(id==="synoptic"?"outlookGrid":id).hidden=!active;
+  button.setAttribute("aria-controls",id);
+  if(active)button.setAttribute("aria-current","page");
   else button.removeAttribute("aria-current");
  }
+ for(const id of ["timePicker","hourDetails","siteVis3"])if($(id))$(id).hidden=section!=="hourly";
+ for(const el of document.querySelectorAll(".periodTools,#coverage"))el.hidden=section==="verify";
+}
+function goToSection(id){
+ section=id;
+ updateJumps();
+ if(id==="charts")renderChart();
+ if(id==="hourly")revealHour();
+ if(id==="synoptic"){renderGrid();renderSynoptic()}
+ page.scrollTop=0;
 }
 nav.onclick=e=>{const button=e.target.closest("button");if(button)goToSection(button.dataset.target)};
-$("backTop").onclick=()=>goToSection("top");
-page.addEventListener("scroll",updateJumps,{passive:true});
+$("backTop").onclick=()=>{page.scrollTop=0};
 function request(code,newAirport=false){
  nav.hidden=true;
  pending=code;
@@ -94,7 +88,7 @@ $("colors").innerHTML=["Dưới 500 m","500 đến dưới 1.000 m","1 đến d�
 $("dismiss").onclick=()=>{$("hint").hidden=true;save("hint","no")};
 $("docs").onclick=()=>{$("menu").close();send({code:$("site").value,docs:true})};
 $("reload").onclick=()=>{$("menu").close();request($("site").value,true)};
-$("home").onclick=()=>{if(!data||pending)return;day="";$("past").checked=false;refresh();$("table").scrollTop=0;goToSection("top")};
+$("home").onclick=()=>{if(!data||pending)return;day="";$("past").checked=false;refresh();$("table").scrollTop=0;goToSection(section)};
 for(const k of ["wind","cloud"]){
  $(k).value=pref(k,$(k).value);
  $(k).onchange=()=>{save(k,$(k).value);if(data)refresh(true)};
@@ -106,7 +100,7 @@ const smallScreen=matchMedia("(max-width: 960px)");
 let groupChosen=false;
 function fitLayout(){
  if(!groupChosen)$("group").selectedIndex=smallScreen.matches?1:0;
- $("peakBox").open=!smallScreen.matches;
+
  if(data)renderTable(true);
 }
 fitLayout();
@@ -139,15 +133,11 @@ function pickHour(i){
 $("focusHour").onchange=e=>pickHour(Number(e.target.value));
 $("hourBack").onclick=()=>pickHour(index-1);
 $("hourForward").onclick=()=>pickHour(index+1);
-$("extremes").onclick=e=>{
- const b=e.target.closest("button[data-index]");
- if(b){pickHour(Number(b.dataset.index));goToSection("top")}
-};
 $("summary").onclick=e=>{
  const button=e.target.closest("button[data-chart]");
  if(!button)return;
  type=Number(button.dataset.chart);
- renderChart();goToSection("charts");
+ goToSection("charts");
 };
 // Từng sân bay · hiệu chỉnh theo quan trắc tại sân bay, chỉ trong phiên đang xem.
 function siteVisEstimate(obs, model, lead) {
@@ -169,7 +159,7 @@ function showSiteVis(){
 
  if(!el){
   el=document.createElement("details");el.className="box";el.id="siteVis3";el.style.marginTop="10px";
-  $("summary").after(el);
+  $("hourDetails").after(el);
   el.innerHTML=`<summary id="vvTitle">Tầm nhìn 3 giờ tới</summary>
   <form id="vvForm" style="display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:10px 0">
   <label>Giờ VN<br><select id="vvAt"></select></label>
@@ -244,13 +234,13 @@ function refresh(keep=false){
  const ref=view.find(r=>r.stamp>=current)||view[0];
  $("focusHour").innerHTML=view.map((r,i)=>`<option value="${i}">${full(r.stamp)}</option>`).join("");
  $("period").textContent=view.length?full(view[0].stamp)+" – "+full(view.at(-1).stamp):"";
- renderSynoptic();renderGrid();$("extremes").innerHTML=extremes();
+ updateJumps();if(section==="synoptic"){renderGrid();renderSynoptic()}
  index=Math.max(0,view.findIndex(r=>r.stamp===(keep?selected:ref?.stamp)));
- renderTable(keep);showReading();renderChart();compare();
+ renderTable(keep);showReading();if(section==="charts")renderChart();compare();
  const counts=key=>{const c=new Map;for(const r of view)c.set(r[key],1+(c.get(r[key])||0));return [...c].map(([k,v])=>esc(k)+" ("+v+" giờ)").join(" · ")};
  $("sources").innerHTML=`<p>Nhiệt độ · ${counts("temp_source")}</p><p>Gió · ${counts("wind_source")}</p><p>Tầm nhìn · ${counts("vis_source")}</p>
  <p>MOS và hiệu chỉnh IFS dùng METAR lịch sử của chính sân bay, không phải quan trắc trực tiếp. Khi có nhiều mô hình tại chỗ, nhiệt độ, điểm sương và tốc độ gió dùng trung vị. Tầm nhìn ưu tiên IFS, ICON, GFS rồi Best Match. Chân mây là ước tính, không đồng nghĩa với trần mây.</p>
- <p>Chọn Hôm nay hoặc một ngày cụ thể để xem từ 00h đến 23h. Trong chế độ toàn kỳ, nhận định đầu trang tính tối đa 24 giờ tới. Các đánh giá theo ngày luôn dùng mọi giờ có dữ liệu của từng ngày. Cực trị, biểu đồ và bảng giờ theo khoảng đã chọn.</p>
+ <p>Chọn Hôm nay hoặc một ngày cụ thể để xem từ 00h đến 23h. Hình thế phân tích theo khung 6 giờ. Hiệu chỉnh tầm nhìn theo hoàn lưu, mùa và địa hình đang thử nghiệm, chưa kiểm định độc lập.</p>
  <p>Dự báo đã lưu được ghi trước hoặc đúng giờ đích. Mô hình giờ đã qua là dữ liệu truy xuất sau giờ đích. Cả hai đều không phải quan trắc. ${data.historyError?"Không đọc được lịch sử.":""}</p>`;
 }
 function trend(r,k){
@@ -271,16 +261,6 @@ function cards(r){
  card("Nhiệt / điểm sương (°C)",fmt(r.t,1)+" / "+fmt(r.td,1),"RH "+fmt(r.rh)+"% · Δ "+fmt(r.spread,1)+"°C","t")+
  card("Mưa / dông (%)",fmt(r.p)+"% / "+fmt(r.ts)+"%",fmt(r.a,1)+" mm trong giờ",null,3);
 }
-function extreme(k,dir,list=view){return list.filter(r=>ok(r[k])).reduce((a,r)=>!a||dir*(r[k]-a[k])>0?r:a,null)}
-function extremes(){
- return [["Tầm nhìn thấp nhất","v",-1,badge],["Chân mây thấp nhất","b",-1,r=>fmt(r.b)+" "+cu()],["Gió giật lớn nhất","g",1,r=>spd(r.g)+" "+wu()],["Dông cao nhất","ts",1,r=>fmt(r.ts)+"%"],["Mưa lớn nhất","a",1,r=>fmt(r.a,1)+" mm"]].map(([name,k,d,f])=>{
- const r=extreme(k,d),end=r&&view.slice(view.indexOf(r));let n=0;
- while(end&&end[n+1]&&end[n+1][k]===r[k]&&diff(end[n+1].stamp,r.stamp)===n+1)n++;
- const time=!r||(!r[k]&&d>0)||k==="ts"&&r.ts<.5||r.cap&&k==="v"?"":n&&date(r.stamp)===date(end[n].stamp)?stamp(r.stamp).slice(0,2)+"–"+full(end[n].stamp):full(r.stamp);
- const body=`<span>${name}</span><b>${r?f(r):"—"}</b><small>${time}</small>`;
- return time?`<button class="pair" data-index="${view.indexOf(r)}" title="Xem giờ này">${body}</button>`:`<div class="pair">${body}</div>`;
- }).join("");
-}
 function detail(r){
  const fields=[
  ["Loại dữ liệu",r.kind],["Hiện tượng",r.wx],["Tầm nhìn",vis(r)],["Gió / giật",r.dir+" "+spd(r.w)+" / "+spd(r.g)+" "+wu()],
@@ -292,6 +272,8 @@ function detail(r){
  ["Nguồn tầm nhìn",r.vis_source==="IFS + METAR"?"IFS + METAR lịch sử":r.vis_source],["Nhiệt / gió",r.temp_source+" / "+r.wind_source]];
  if(r.siteVisSource)fields.push(["Tầm nhìn gốc",r.siteVisOriginal],["Quan trắc dùng hiệu chỉnh",full(r.siteVisSource)]);
  const m=r.mos_values||{}, fog=m.fog_context||{};
+ const adj=m.regime_visibility;
+ if(adj)fields.push(["Hiệu chỉnh thử nghiệm",adj.reason+" · "+adj.season+" · "+adj.terrain],["Trước hiệu chỉnh",fmt(adj.before)+" m"]);
  if(fog.kind)fields.push(["Sương mù · nhận dạng thử nghiệm",fog.kind]);
  if(ok(fog.rain6)||ok(fog.rain24))fields.push(["Mưa 6 giờ / 24 giờ",[fog.rain6,fog.rain24].map(v=>ok(v)?fmt(v,2)+" mm":"—").join(" / ")]);
  if(ok(fog.soil))fields.push(["Ẩm đất 0–1 cm · mô hình",fmt(fog.soil,3)+" m³/m³"]);
