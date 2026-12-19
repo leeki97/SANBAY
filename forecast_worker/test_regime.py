@@ -82,3 +82,38 @@ class MistRegression(unittest.TestCase):
                 self.assertEqual(run(rain=2), 700)
                 for v in (0, 50, 99, 199, 499):
                     self.assertEqual(run(v), v)
+
+
+class DenseMist(unittest.TestCase):
+    def run_case(self, code, v, gap=False, drizzle=False):
+        from forecast_engine.meteorology import _dense_mist
+        rows = [SimpleNamespace(
+            forecast_time="2026-11-18T%02d:00" % hr, weather_code=53 if drizzle else 45,
+            visibility_m=v, precipitation=.5 if drizzle else 0, cloud_cover_low=95,
+            drizzle_risk=drizzle, vis_source="IFS", mos_values={})
+            for hr in ((6, 7, 8) if drizzle else (10, 11, 13 if gap else 12))]
+        points = {r.forecast_time: (distance, 20, 19.7, 1.5, 30)
+                  for r, distance in zip(rows, (3200, 1800 if drizzle else v, 3000))}
+        _dense_mist(rows, code, points, {})
+        first = rows[1].visibility_m
+        _dense_mist(rows, code, points, {})
+        self.assertEqual(first, rows[1].visibility_m)
+        return first
+
+    def test_threshold_guards(self):
+        from forecast_engine.meteorology import _CHECKED
+        self.assertEqual(len(_CHECKED), 12)
+        for code in SITES:
+            for v in (0, 50, 99, 199, 199.9):
+                self.assertEqual(self.run_case(code, v), v)
+            self.assertEqual(self.run_case(code, 400, gap=True), 400)
+            for v in (300, 700):
+                new = self.run_case(code, v)
+                self.assertGreater(new, v)
+                if code not in _CHECKED:
+                    for k in (500, 1000):
+                        self.assertEqual(v < k, new < k)
+
+    def test_drizzle(self):
+        self.assertLess(self.run_case("VVVH", 1800, drizzle=True), 500)
+        self.assertGreaterEqual(self.run_case("VVKP", 1800, drizzle=True), 1000)
