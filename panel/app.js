@@ -140,7 +140,7 @@ $("summary").onclick=e=>{
  goToSection("charts");
 };
 // Từng sân bay · hiệu chỉnh theo quan trắc tại sân bay, chỉ trong phiên đang xem.
-function siteVisEstimate(obs, model, lead) {
+function siteVisBase(obs, model, lead) {
  if(!Number.isFinite(obs)||obs<0||obs>10000||!Number.isFinite(model)||model<0||
     !Number.isInteger(lead)||lead<1||lead>3)return null;
  const a=obs===9999?10000:obs, p=Math.min(10000,model);
@@ -153,6 +153,21 @@ function siteVisEstimate(obs, model, lead) {
  const w=[.85,.65,.45][lead-1];
  return Math.round(w*a+(1-w)*p);
 }
+// Dùng giờ địa phương của mốc dự báo, chỉ lấy quan trắc trước giờ phát báo.
+function siteVisEstimate(obs,model,lead,code,hour,previous=null){
+ const base=siteVisBase(obs,model,lead);
+ if(base===null)return null;
+ const a=obs===9999?10000:obs;
+ const b=previous===9999?10000:previous;
+ const paired=Number.isFinite(b)&&b>=0&&b<=10000;
+ if(model<200 && (a>=6000 || (paired && a>=3000 && b>=3000 && a>=.75*b)))
+  return Math.min(999,Math.round(Math.sqrt((model+100)*a)));
+ if(base<1000 && ["VVPL","VVTX","VVVH"].includes(code) && hour>=1 && hour<=8
+   && a>=500 && a<1000 && (paired ? (b>=1.2*a || (b<1000 && a<=1.25*b))
+                                   : (a<=700 && hour>=4 && hour<=7)))
+  return Math.min(base,Math.round(a*(.42+.03*(lead-1))));
+ return base;
+}
 let siteVisManual=null, siteVisOff=false;
 function showSiteVis(){
  let el=$("siteVis3");
@@ -164,13 +179,14 @@ function showSiteVis(){
   <form id="vvForm" style="display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:10px 0">
   <label>Giờ VN<br><select id="vvAt"></select></label>
   <label>Tầm nhìn (m)<br><input required type="number" min="0" max="10000" step="1" inputmode="numeric" id="vvVal" style="width:116px;padding:9px;border-radius:7px;border:1px solid #9eb7c2;font:inherit"></label>
+  <label>Trước đó 1 giờ (m, tùy chọn)<br><input id="vvPrev" type="number" min="0" max="10000" step="1" inputmode="numeric" style="width:125px;padding:9px;border-radius:7px;border:1px solid #9eb7c2"></label>
   <button type="submit">Tính lại</button><button type="button" id="vvClear">Tắt</button></form>
   <div id="vvResult" aria-live="polite"></div>
-  <small>Nhập số đo tại sân bay đang chọn đúng giờ tròn. Giờ đo giữ nguyên dự báo gốc, chỉ chỉnh 1–3 giờ sau. 9999 hoặc CAVOK quy về ≥10 km. Không nhập RVR. Số nhập chỉ dùng trong phiên này. Dự báo thử nghiệm, có thể bỏ sót thay đổi đột ngột.</small>`;
+  <small>Nhập số đo tại sân bay đang chọn đúng giờ tròn. Giờ đo giữ nguyên dự báo gốc, chỉ chỉnh 1–3 giờ sau. 9999 hoặc CAVOK quy về ≥10 km. Không nhập RVR. Số nhập chỉ dùng trong phiên này. Bản thử nghiệm dùng số đo gần nhất và xu thế nếu có. Sương có thể hình thành hoặc tan nhanh hơn dự báo.</small>`;
   $("vvForm").onsubmit=e=>{
    e.preventDefault();
    if(!$("vvVal").value.trim())return;
-   siteVisManual={s:$("vvAt").value,a:Number($("vvVal").value),src:"Nhập tay"};
+   siteVisManual={s:$("vvAt").value,a:Number($("vvVal").value),prev:$("vvPrev").value===""?null:Number($("vvPrev").value),src:"Nhập tay"};
    siteVisOff=false;refresh(true);
   };
 
@@ -179,7 +195,7 @@ function showSiteVis(){
  const select=$("vvAt");
  if(select.options[0]?.value!==current){
   select.innerHTML=times.map(s=>`<option value="${s}">${full(s)}</option>`).join("");
-  $("vvVal").value="";
+  $("vvVal").value=$("vvPrev").value="";
  }
  if(siteVisManual&&!times.includes(siteVisManual.s))siteVisManual=null;
  const choices=[];
@@ -191,16 +207,17 @@ function showSiteVis(){
  if(siteVisManual && choices.length && choices[0].s>siteVisManual.s)siteVisManual=null;
  const obs=siteVisOff?null:(siteVisManual||choices[0]);
  $("vvClear").textContent=siteVisOff?"Bật":"Tắt";
- $("vvClear").onclick=()=>{siteVisManual=null;siteVisOff=!siteVisOff;$("vvVal").value="";refresh(true)};
+ $("vvClear").onclick=()=>{siteVisManual=null;siteVisOff=!siteVisOff;$("vvVal").value=$("vvPrev").value="";refresh(true)};
  const box=$("vvResult");
  $("vvTitle").textContent="Tầm nhìn 3 giờ tới · Nhập quan trắc "+data.code;
  if(!obs){box.textContent="Đang dùng dự báo gốc. Nhập tầm nhìn ngang theo mét hoặc tải CSV quan trắc tại mục Đối chiếu.";return}
  const measured=obs.a===9999?10000:obs.a;
  $("vvTitle").textContent=data.code+" · Đo "+full(obs.s)+" · "+(measured===10000?"≥10 km":measured+" m")+" · Dự báo 3 giờ tới";
+ const previous=obs.prev??choices.find(x=>diff(obs.s,x.s)===1)?.a??null;
  const targets=rows.filter(r=>r.stamp>=current&&diff(r.stamp,obs.s)>=1&&diff(r.stamp,obs.s)<=3);
  let body="";
  for(const r of targets){
-  const v=siteVisEstimate(obs.a,r.v,diff(r.stamp,obs.s));
+  const v=siteVisEstimate(obs.a,r.v,diff(r.stamp,obs.s),data.code,Number(r.stamp.slice(11,13)),previous);
   if(v===null || v===r.v || (v===10000 && r.v>=10000))continue;
   r.siteVisOriginal=vis(r);r.siteVisSource=obs.s;
   r.v=r.visibility_m=v;r.cap=v>=10000;r.vis_source="Thử nghiệm · đo "+stamp(obs.s)+" · gốc "+r.siteVisOriginal;
