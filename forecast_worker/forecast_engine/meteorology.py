@@ -2191,11 +2191,31 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh", 
         )
     )
     airport_cfg["lat"] = lat
+    hours, corrections = {}, {}
+    if inputs.get("ifs") is not None:
+        hours, corrections = _ifs_bundle(
+            inputs["ifs"], airport_code, inputs["ifs_extended"],
+        )
     raw_data = inputs["best_match"]
     sources = {}
     if inputs.get("extra") is not None:
         try:
-            raw_data, sources = local_weather.merge_local(raw_data, inputs["extra"])
+            extra = inputs["extra"]
+            # MOS corrects the IFS member only. Never count it as a fourth model.
+            if corrections:
+                h = {k: list(v) for k, v in extra["hourly"].items()}
+                for i, stamp in enumerate(h["time"]):
+                    corr = corrections.get(parse_local_dt(stamp))
+                    if corr:
+                        for field, key in (("temperature_2m", "t"), ("dew_point_2m", "td"),
+                                           ("wind_speed_10m", "wind"), ("wind_direction_10m", "deg")):
+                            col = field + "_ecmwf_ifs"
+                            value = corr[key]
+                            if key == "wind" and extra["hourly_units"].get(col) == "m/s":
+                                value /= 3.6
+                            h[col][i] = value
+                extra = dict(extra, hourly=h)
+            raw_data, sources = local_weather.merge_local(raw_data, extra)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             pass
     ground = fog_context.surface(raw_data)
@@ -2207,11 +2227,6 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh", 
                 if dt not in low_hours or item[0] < low_hours[dt][0]:
                     low_hours[dt] = item
     parsed = parse_forecasts(raw_data)
-    hours, corrections = {}, {}
-    if inputs.get("ifs") is not None:
-        hours, corrections = _ifs_bundle(
-            inputs["ifs"], airport_code, inputs["ifs_extended"],
-        )
     for fc in parsed:
         if fc.forecast_time in sources:
             fc.temp_source, fc.wind_source, fc.vis_source = sources[fc.forecast_time]
@@ -2219,6 +2234,12 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh", 
         if not result:
             continue
         fc.mos_source = mos.station(airport_code)
+        if "IFS" in fc.temp_source and "IFS" in fc.wind_source and fc.forecast_time in sources:
+            fc.temp_source = fc.temp_source.replace("IFS", "IFS (MOS)")
+            fc.wind_source = fc.wind_source.replace("IFS", "IFS (MOS)")
+            fc.mos_values = result
+            fc.mos_visibility = mos.use_mos_visibility(airport_code)
+            continue
         fc.temp_source = fc.wind_source = "MOS"
         fc.mos_values = result
         fc.mos_visibility = mos.use_mos_visibility(airport_code)
