@@ -19,7 +19,7 @@ def surface(data):
     out = {}
     for i,t in enumerate(h["time"]):
         row = {}
-        for n in (6,24):
+        for n in (3,6,12,24):
             if i+1 < n:
                 continue
             vals = [value("precipitation",j,0,1000,("mm",)) for j in range(i+1-n,i+1)]
