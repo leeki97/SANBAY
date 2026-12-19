@@ -50,3 +50,35 @@ class SiteVisibility(unittest.TestCase):
             raw=sample([1800]*3,51)
             r=calculate({"best_match":raw},code)[1]
             self.assertEqual(r["mos_values"]["regime_visibility"]["station"],code)
+
+
+class MistRegression(unittest.TestCase):
+    def test_ifs_guards(self):
+        from forecast_engine.meteorology import _apply_mist
+        for code in SITES:
+            def run(v=700, wind=18., unit="km/h", gap=False, rain=0., omit=False):
+                times = ["2026-07-01T10:00", "2026-07-01T12:00" if gap else "2026-07-01T11:00"]
+                h = dict(time=times, visibility=[5000, v], temperature_2m=[30]*2,
+                         dew_point_2m=[23]*2, wind_speed_10m=[wind]*2, wind_direction_10m=[90]*2)
+                u = dict(visibility="m", temperature_2m="°C", dew_point_2m="°C",
+                         wind_speed_10m=unit, wind_direction_10m="°")
+                if omit:
+                    del h["dew_point_2m"]
+                rows = [SimpleNamespace(forecast_time=t, visibility_m=v, precipitation=rain,
+                                        mos_values={}, weather_code=3, drizzle_risk=False,
+                                        vis_source="IFS") for t in times]
+                raw = dict(ifs=dict(hourly=h, hourly_units=u, utc_offset_seconds=25200))
+                _apply_mist(rows, raw, code)
+                first = rows[1].visibility_m
+                _apply_mist(rows, raw, code)
+                self.assertEqual(first, rows[1].visibility_m)
+                return first
+            with self.subTest(code=code):
+                self.assertGreater(run(), 1000)
+                self.assertEqual(run(), run(wind=5, unit="m/s"))
+                self.assertEqual(run(unit="kn"), 700)
+                self.assertEqual(run(gap=True), 700)
+                self.assertEqual(run(omit=True), 700)
+                self.assertEqual(run(rain=2), 700)
+                for v in (0, 50, 99, 199, 499):
+                    self.assertEqual(run(v), v)
