@@ -2342,7 +2342,7 @@ def _apply_mist(rows, inputs, code):
         if not a or not b or t-parse_local_dt(prev.forecast_time) != timedelta(hours=1):
             continue
         before = f.visibility_m
-        if not valid_vis(before) or (f.mos_values or {}).get("mist_adjust"):
+        if not valid_vis(before) or any(k in (f.mos_values or {}) for k in ("mist_adjust", "dense_mist")):
             continue
         after = _mist_adjust(code, t, a, b, before, f.precipitation)
         if after == before:
@@ -2359,3 +2359,68 @@ def _apply_mist(rows, inputs, code):
         f.vis_source += " · hiệu chỉnh 2 giờ (thử nghiệm)"
         f.mos_values = dict(f.mos_values or {}, mist_adjust={"before": before, "after": after})
 
+
+    _dense_mist(rows, code, points, codes)
+
+# Hậu xử lý theo giờ VN. Chỉ cho phép đổi nhóm ở trạm đã đối chiếu METAR.
+_CHECKED = frozenset("VVTX VVVH VVPL VVNB VVCI VVCR VVCT VVDN VVPC VVTH VVTS VVBM".split())
+
+
+def _dense_mist(rows, code, points, codes):
+    for i in range(1, len(rows)-1):
+        left, row, right = rows[i-1:i+2]
+        v = row.visibility_m
+        if not valid_vis(v) or not 200 <= v < 5000 or (row.mos_values or {}).get("dense_mist"):
+            continue
+        stamps = [x.forecast_time for x in (left, row, right)]
+        a, b, c = (points.get(k) for k in stamps)
+        if not a or not b or not c:
+            continue
+        t0, t, t1 = map(parse_local_dt, stamps)
+        if t-t0 != timedelta(hours=1) or t1-t != timedelta(hours=1):
+            continue
+        wx0, wx = (codes.get(x.forecast_time, x.weather_code) for x in (left, row))
+        if not valid_vis(row.precipitation) or not valid_vis(left.precipitation):
+            continue
+        score, gap = _mist_score(code, t, b)
+        _, old_gap = _mist_score(code, t0, a)
+        wind = b[3]
+        dawn = 4 <= t.hour <= 7
+        isolated = min(a[0], c[0]) >= 1000
+        weak = score < -3.5 or gap >= 1 or wind >= 2 or not 1 <= t.hour <= 7
+        result = v
+        strong_dawn = dawn and score >= -2.6 and gap <= .5 and wind <= 1.25
+        if (v < 1000 and 200 <= b[0] < 1000 and wx in (45,48)
+                and row.precipitation < .1 and not row.drizzle_risk
+                and "Best Match" not in row.vis_source and "3 giờ" not in row.vis_source
+                and (weak or (isolated and not strong_dawn))):
+            # Giảm ảnh hưởng của cực tiểu đơn lẻ, giữ nhóm dưới 1 km lúc sáng sớm.
+            result = min(max(v, 950) if dawn else 1600, v*(1.5 + .5*isolated + .5*weak))
+            reason = "Tín hiệu mù yếu hoặc gián đoạn"
+        elif (dawn and 500 <= v < 1000 and 500 <= b[0] < 8000
+              and gap <= .5 and wind <= 1.25 and score >= -3.0
+              and row.precipitation == 0 and not row.drizzle_risk
+              and ((wx == 0 and gap < old_gap and b[0] <= a[0])
+                   or (wx in (45,48) and b[0] < 1000 and score >= -2.6))):
+            result = round(v * (.40 + .08*gap + .04*wind), 1)
+            reason = "Gió yếu và gần bão hòa lúc sáng sớm"
+        elif (dawn and 500 <= v < 3000 and wx0 in (51,53,55) and wx in (51,53,55)
+              and 0 < row.precipitation < 1 and 0 < left.precipitation < 1
+              and all(valid_vis(x.cloud_cover_low) and 80 <= x.cloud_cover_low <= 100 for x in (left, row))
+              and gap <= .4 and old_gap <= .7 and wind <= 2
+              and b[0] < 3000 and b[0] <= .8*a[0] and a[0] <= 5000 and score >= -3.5):
+            result = max(250, v*(.14 + .1*gap + .02*wind))
+            reason = "Mưa phùn kéo dài và tầm nhìn giảm"
+        else:
+            continue
+        if code not in _CHECKED:
+            lo, hi = (200, 499) if v < 500 else (500, 999) if v < 1000 else (1000, 5000)
+            result = min(hi, max(lo, v+.25*(result-v)))
+        if result == v:
+            continue
+        result = round(result, 1)
+        if result != v:
+            row.visibility_m = result
+            row.vis_source += " · mù dày (thử nghiệm)"
+            row.mos_values = dict(row.mos_values or {}, dense_mist={
+                "before":v, "after":result, "reason":reason})
