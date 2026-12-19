@@ -2263,6 +2263,99 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh", 
             fc.visibility_m = None
             fc.vis_source = "Thiếu dữ liệu"
     regime_visibility.adjust(processed, airport_code, airport_cfg, ground, profiles or {}, parse_local_dt)
+    _apply_mist(processed, inputs, airport_code)
     fog_context.annotate(processed, ground, parse_local_dt, _fog_or_mist_code, lat)
     fetched_at = str(raw_data.get("_fetched_at", ""))
     return [convert_forecast_wind(fc, api_wind_unit) for fc in processed], fetched_at
+
+
+# Hồi quy logistic L2 (C=0.25), METAR và IFS 00Z từ tháng 1–9/2026,
+# 12 trạm, hạn 10–221 giờ. Điểm dùng để xếp tín hiệu, không phải xác suất.
+def _mist_score(code, stamp, values):
+    v, t, td, w, direction = values
+    gap = round(max(0., t-td), 3)
+    hour = stamp.hour * math.pi / 12
+    month = stamp.month * math.pi / 6
+    angle = math.radians(direction)
+    offset = {"north": -1.045535, "north_central": .285979, "coast": -1.509455,
+              "plateau": 1.125073, "south": -1.085532}.get(regime_visibility.ZONE[code], 0.)
+    score = (-3.571037 + offset - .360038*math.log1p(min(v, 30000)/1000)
+             - .2184*(v < 1000) - .529638*min(gap, 5) + .202431*max(1-gap, 0)
+             - .176119*min(w, 6) - .700729*min(w, 2)
+             - .191403*max(-3, min(3, (t-23)/6))
+             + 1.069611*math.sin(hour) - .707721*math.cos(hour)
+             + .345940*math.sin(month) + .950891*math.cos(month)
+             - .213716*math.sin(angle) + .153992*math.cos(angle))
+    return score, gap
+
+
+def _mist_adjust(code, stamp, previous, current, vis, rain):
+    if not (valid_vis(vis) and 500 <= vis < 10000 and valid_vis(rain) and rain < 1):
+        return vis
+    v, _, _, wind, _ = current
+    score, gap = _mist_score(code, stamp, current)
+    prior, old_gap = _mist_score(code, stamp-timedelta(hours=1), previous)
+    plateau = regime_visibility.ZONE[code] == "plateau"
+    if (500 <= v < 1000 and vis < 1000 and max(score, prior) < (-4.5 if plateau else -3.65)):
+        return round(min(vis*2.5, 1000 + 350*min(2, -3.65-max(score, prior))), 1)
+    if (5 <= stamp.hour <= 7 and 1000 <= vis and 1000 <= v < 8000 and previous[0] < 8000
+            and score >= -3 and prior > -4.5 and wind <= 2 and gap <= 1.5 and old_gap < 2
+            and (v < 3000 or (gap <= .5 and gap < old_gap)) and not plateau):
+        return round(500 + 480*math.exp(-max(0, score+3)), 1)
+    return vis
+
+
+def valid_vis(v):
+    return type(v) in (int, float) and math.isfinite(v) and v >= 0
+
+
+def _apply_mist(rows, inputs, code):
+    if code not in regime_visibility.ZONE:
+        return
+    data = inputs.get("ifs") or inputs.get("extra") or {}
+    if data.get("utc_offset_seconds") != 25200:
+        return
+    suffix = "" if inputs.get("ifs") else "_ecmwf_ifs"
+    h, u = data.get("hourly") or {}, data.get("hourly_units") or {}
+    fields = [k+suffix for k in ("visibility", "temperature_2m", "dew_point_2m",
+                                  "wind_speed_10m", "wind_direction_10m")]
+    if [u.get(k) for k in fields] not in (["m","°C","°C","km/h","°"], ["m","°C","°C","m/s","°"]):
+        return
+    points, codes = {}, {}
+    for i, stamp in enumerate(h.get("time") or []):
+        try:
+            values = [h[k][i] for k in fields]
+            if not all(type(x) in (int,float) and math.isfinite(x) for x in values):
+                continue
+            v, t, td, wind, angle = values
+            if v < 0 or not -90 <= td <= t <= 65 or wind < 0 or not 0 <= angle <= 360:
+                continue
+            wx = h.get("weather_code"+suffix) or []
+            if i < len(wx):
+                codes[stamp] = wx[i]
+            points[stamp] = (v, t, td, wind/(3.6 if u[fields[3]] == "km/h" else 1), angle)
+        except (KeyError, TypeError, IndexError):
+            continue
+    for prev, f in zip(rows, rows[1:]):
+        t = parse_local_dt(f.forecast_time)
+        a, b = points.get(prev.forecast_time), points.get(f.forecast_time)
+        if not a or not b or t-parse_local_dt(prev.forecast_time) != timedelta(hours=1):
+            continue
+        before = f.visibility_m
+        if not valid_vis(before) or (f.mos_values or {}).get("mist_adjust"):
+            continue
+        after = _mist_adjust(code, t, a, b, before, f.precipitation)
+        if after == before:
+            continue
+        # Mã sương 45/48 cùng mô hình không phải quan trắc độc lập.
+        # Chỉ bổ sung cơ chế bức xạ khi dự báo trời quang và không mưa.
+        wx = codes.get(f.forecast_time, f.weather_code)
+        if after < before and (wx != 0 or f.precipitation > 0 or f.drizzle_risk):
+            continue
+        if after > before and (f.drizzle_risk or wx in (51,53,55,56,57) or f.weather_code in (51,53,55,56,57)
+                               or "Best Match" in f.vis_source or "3 giờ" in f.vis_source):
+            continue
+        f.visibility_m = after
+        f.vis_source += " · hiệu chỉnh 2 giờ (thử nghiệm)"
+        f.mos_values = dict(f.mos_values or {}, mist_adjust={"before": before, "after": after})
+
