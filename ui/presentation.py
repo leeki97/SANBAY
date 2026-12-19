@@ -99,20 +99,37 @@ def _render_word(content: bytes) -> None:
         st.info("Chưa đọc được nội dung. Hãy tải bản gốc để xem.")
 
 
+def _catalog(folder: Path) -> dict[str, Path]:
+    """Đọc lại danh sách khi mở hộp thoại, bỏ qua tệp tạm và tệp trống."""
+    root = folder.resolve()
+    files = {}
+    for p in sorted(folder.rglob("*"), key=lambda path: str(path).casefold()):
+        rel = p.relative_to(folder)
+        ext = p.suffix.lower()
+        if ext not in {".md", ".txt", ".docx", ".pdf"} or p.name.lower() == "readme.md":
+            continue
+        if any(part.startswith((".", "~")) for part in rel.parts):
+            continue
+        try:
+            if not p.resolve().is_relative_to(root) or not p.is_file():
+                continue
+            if p.stat().st_size < {".docx": 22, ".pdf": 5}.get(ext, 1):
+                continue
+        except (OSError, RuntimeError):
+            continue
+        files[str(rel)] = p
+    return files
+
+
 @st.dialog("Tài liệu khí tượng hàng không", width="large")
 def show_model_presentation_modal() -> None:
-    files = sorted(
-        (p for p in PRESENTATION_DIR.rglob("*")
-         if p.is_file() and p.suffix.lower() in {".md", ".txt", ".docx", ".pdf"}
-         and p.name.lower() != "readme.md"
-         and not any(part.startswith((".", "~")) for part in p.relative_to(PRESENTATION_DIR).parts)
-         and p.resolve().is_relative_to(PRESENTATION_DIR.resolve())),
-        key=lambda p: str(p).casefold(),
-    )
+    files = _catalog(PRESENTATION_DIR)
     if not files:
-        st.info(f"Chưa tìm thấy tài liệu trong {PRESENTATION_DIR.name}/. Hỗ trợ Word (.docx), PDF, Markdown và TXT.")
+        st.info("Máy chủ chưa có tài liệu đọc được. Bạn có thể mở thư mục gốc trên GitHub.")
+        st.link_button("Mở kho tài liệu", "https://github.com/leeki97/SANBAY/tree/main/docs_Khi_tuong_hang_khong")
         return
-    file = st.selectbox("Chọn tài liệu", files, format_func=lambda p: str(p.relative_to(PRESENTATION_DIR)))
+    selected = st.selectbox(f"Chọn tài liệu ({len(files)})", list(files))
+    file = files[selected]
     try:
         content = file.read_bytes()
     except OSError:
