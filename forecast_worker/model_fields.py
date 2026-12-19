@@ -25,5 +25,5 @@ EXTRA_FIELDS = "temperature_2m,dew_point_2m,wind_speed_10m,wind_direction_10m,vi
 # Các trạm cần bộ biến IFS mở rộng ngay cả khi thay hệ số hiệu chỉnh.
 IFS_STATION_CODES = frozenset((
     "VVBM", "VVCI", "VVCR", "VVCT", "VVDN", "VVNB", "VVPC",
-    "VVPK", "VVPL", "VVTH", "VVTX", "VVVH", "VVTS",
+    "VVKP", "VVPL", "VVTH", "VVTX", "VVVH", "VVTS",
 ))
