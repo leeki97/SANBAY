@@ -168,6 +168,25 @@ function siteVisEstimate(obs,model,lead,code,hour,previous=null){
   return Math.min(base,Math.round(a*(.42+.03*(lead-1))));
  return base;
 }
+// Hạn 4–10 tính từ thời điểm quan trắc. Không thay đổi bản lưu dự báo nền.
+function extendedVis(obs,model,lead,code,hour,previous=null){
+ if(lead<=3)return siteVisEstimate(obs,model,lead,code,hour,previous);
+ const valid=x=>Number.isFinite(x)&&x>=0&&x<=10000;
+ if(!valid(obs)||!Number.isFinite(model)||model<0||!Number.isInteger(lead)||lead>10)return null;
+ if(model<200)return model;
+ const a=obs===9999?10000:obs,b=valid(previous)?(previous===9999?10000:previous):a;
+ const m=Math.min(model,10000), w=.32-.04*(lead-4);
+ const z=Math.round(Math.exp((1-w)*Math.log(m+100)+w*Math.log(.8*a+.2*b+100))-100);
+ const dawn=hour===6||hour===7;
+ if(code==="VVPL"){
+  if(lead>=7&&dawn&&m>=500&&m<1000&&a<=8000)return Math.round(250+.08*m+.01*a);
+  if((hour<4||hour>8)&&a>=3500&&b>=3000&&m<500)return Math.round(Math.sqrt(m*1900));
+  if(lead===4&&dawn&&m>=1000&&m<1800&&a<=6000)return Math.round(Math.sqrt(m*380));
+  if(hour>=10&&hour<=20&&m>=500&&m<1000&&a>=5000&&b>=4000)return Math.round(Math.sqrt(m*a));
+ }
+ // Ngoài các trường hợp đã thử, giữ phân loại dưới 500 m và 1 km.
+ return (z<500)!==(model<500)||(z<1000)!==(model<1000)||z===10000&&model>=10000?model:z;
+}
 let siteVisManual=null, siteVisOff=false;
 function showSiteVis(){
  let el=$("siteVis3");
@@ -175,14 +194,14 @@ function showSiteVis(){
  if(!el){
   el=document.createElement("details");el.className="box";el.id="siteVis3";el.style.marginTop="10px";
   $("hourDetails").after(el);
-  el.innerHTML=`<summary id="vvTitle">Tầm nhìn 3 giờ tới</summary>
+  el.innerHTML=`<summary id="vvTitle">Tầm nhìn 10 giờ tới</summary>
   <form id="vvForm" style="display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:10px 0">
   <label>Giờ VN<br><select id="vvAt"></select></label>
   <label>Tầm nhìn (m)<br><input required type="number" min="0" max="10000" step="1" inputmode="numeric" id="vvVal" style="width:116px;padding:9px;border-radius:7px;border:1px solid #9eb7c2;font:inherit"></label>
   <label>Trước đó 1 giờ (m, tùy chọn)<br><input id="vvPrev" type="number" min="0" max="10000" step="1" inputmode="numeric" style="width:125px;padding:9px;border-radius:7px;border:1px solid #9eb7c2"></label>
   <button type="submit">Tính lại</button><button type="button" id="vvClear">Tắt</button></form>
   <div id="vvResult" aria-live="polite"></div>
-  <small>Tự lấy METAR cùng sân bay mỗi 30 phút. Nếu cần bổ sung, nhập số đo đúng giờ tròn. Giờ đo giữ nguyên dự báo gốc, chỉ chỉnh 1–3 giờ sau. 9999 hoặc CAVOK quy về ≥10 km. Không nhập RVR. Số nhập chỉ dùng trong phiên này. Bản thử nghiệm dùng số đo gần nhất và xu thế nếu có. Sương có thể hình thành hoặc tan nhanh hơn dự báo.</small>`;
+  <small>Tự lấy METAR cùng sân bay mỗi 30 phút. Nếu cần bổ sung, nhập số đo đúng giờ tròn. Giờ đo giữ nguyên dự báo gốc, chỉ chỉnh các mốc trong 10 giờ sau quan trắc. 9999 hoặc CAVOK quy về ≥10 km. Không nhập RVR. Số nhập chỉ dùng trong phiên này. Bản thử nghiệm dùng số đo gần nhất và xu thế nếu có. Sương có thể hình thành hoặc tan nhanh hơn dự báo.</small>`;
   $("vvForm").onsubmit=e=>{
    e.preventDefault();
    if(!$("vvVal").value.trim())return;
@@ -216,21 +235,25 @@ function showSiteVis(){
  $("vvClear").textContent=siteVisOff?"Bật":"Tắt";
  $("vvClear").onclick=()=>{siteVisManual=null;siteVisOff=!siteVisOff;$("vvVal").value=$("vvPrev").value="";refresh(true)};
  const box=$("vvResult");
- $("vvTitle").textContent="Tầm nhìn 3 giờ tới · "+data.code+(siteVisOff?" · Đã tắt":data.metarError?" · Lỗi đọc METAR":" · Chưa có METAR mới");
+ $("vvTitle").textContent="Tầm nhìn 10 giờ tới · "+data.code+(siteVisOff?" · Đã tắt":data.metarError?" · Lỗi đọc METAR":" · Chưa có METAR mới");
  if(!obs){box.textContent=siteVisOff?"Đang dùng dự báo gốc. Nhấn Bật để dùng quan trắc.":"Đang dùng dự báo gốc. Cần METAR tại sân bay trong 90 phút qua hoặc số đo bổ sung.";return}
  const measured=obs.a===9999?10000:obs.a;
- $("vvTitle").textContent=data.code+" · "+obs.src+" "+full(obs.s)+" · "+(measured===10000?"≥10 km":measured+" m")+" · Dự báo 3 giờ tới";
+ $("vvTitle").textContent=data.code+" · "+obs.src+" "+full(obs.s)+" · "+(measured===10000?"≥10 km":measured+" m")+" · Dự báo 10 giờ tới";
  const previous=obs.prev??choices.find(x=>diff(obs.s,x.s)===1)?.a??null;
- const targets=rows.filter(r=>(obs.src==="METAR tự động"?r.stamp>clock:r.stamp>=current)&&diff(r.stamp,obs.s)>0&&diff(r.stamp,obs.s)<=3);
+ const targets=rows.filter(r=>(obs.src==="METAR tự động"?r.stamp>clock:r.stamp>=current)&&diff(r.stamp,obs.s)>0&&diff(r.stamp,obs.s)<=10);
  let body="";
  for(const r of targets){
-  const v=siteVisEstimate(obs.a,r.v,Math.ceil(diff(r.stamp,obs.s)),data.code,Number(r.stamp.slice(11,13)),previous);
-  if(v===null || v===r.v || (v===10000 && r.v>=10000))continue;
+  const v=extendedVis(obs.a,r.v,Math.ceil(diff(r.stamp,obs.s)),data.code,Number(r.stamp.slice(11,13)),previous);
+  if(v===null)continue;
+  if(v===r.v || (v===10000 && r.v>=10000)){
+   body+='<div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;padding:6px 0"><span>'+stamp(r.stamp)+'</span><span>'+esc(vis(r))+'</span><span>Giữ gốc</span></div>';
+   continue;
+  }
   r.siteVisOriginal=vis(r);r.siteVisSource=obs.s;
   r.v=r.visibility_m=v;r.cap=v>=10000;r.vis_source="Thử nghiệm · "+obs.src+" "+stamp(obs.s)+" · gốc "+r.siteVisOriginal;
   body+='<div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;padding:6px 0;align-items:center"><span>'+stamp(r.stamp)+'</span><span>'+esc(r.siteVisOriginal)+'</span><b>'+badge(r)+'</b></div>';
  }
- box.innerHTML=body?'<div>'+obs.src+' · '+full(obs.s)+' · '+(obs.a>=9999?"≥10 km":obs.a+' m')+'</div><div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;margin-top:10px"><b>Giờ</b><b>Gốc</b><b>Hiệu chỉnh</b></div>'+body+'<small>Mây, mưa và nhãn hiện tượng giữ nguyên. Nếu sương mù mới hình thành, số đo trước đó có thể khiến dự báo cao quá.</small>':"Không có thay đổi cho các giờ còn lại.";
+ box.innerHTML=body?'<div>'+obs.src+' · '+full(obs.s)+' · '+(obs.a>=9999?"≥10 km":obs.a+' m')+'</div><div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;margin-top:10px"><b>Giờ</b><b>Gốc</b><b>Hiệu chỉnh</b></div>'+body+'<small>Giờ 4–10 giảm dần trọng số quan trắc từ 32% xuống 8% trong phép tính kết hợp. Pleiku có quy tắc riêng. Mây, mưa và nhãn hiện tượng giữ nguyên. Nếu sương mù mới hình thành, số đo trước đó có thể khiến dự báo cao quá.</small>':"Chưa có mốc dự báo phù hợp trong 10 giờ sau quan trắc.";
 }
 
 function refresh(keep=false){
