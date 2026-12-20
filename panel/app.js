@@ -187,6 +187,24 @@ function extendedVis(obs,model,lead,code,hour,previous=null){
  // Ngoài các trường hợp đã thử, giữ phân loại dưới 500 m và 1 km.
  return (z<500)!==(model<500)||(z<1000)!==(model<1000)||z===10000&&model>=10000?model:z;
 }
+function localVisibility(obs,model,lead,code,hour,previous,rain,spread){
+ const base=extendedVis(obs,model,lead,code,hour,previous);
+ if(!Number.isFinite(rain)||rain<0||!Number.isFinite(spread)||base===null||!Number.isFinite(previous)||previous<0||previous>10000)return base;
+ const a=obs===9999?10000:obs,b=previous===9999?10000:previous;
+ const early=hour>=1&&hour<=7;
+ // Two clear observations reduce confidence in a very low model estimate.
+ if(lead<=6&&base<500&&(!early||spread>=1.5||code==="VVTX")&&a>=6000&&b>=6000&&a>=.8*b&&Number.isFinite(rain)&&rain>=0&&rain<=1){
+  return Math.round(Math.sqrt((base+50)*a));
+ }
+ if(lead<=5&&base>=3000&&base<5000&&a>=8000&&b>=8000&&Number.isFinite(spread)&&spread>=2&&rain>0&&rain<=1)
+  return Math.round(Math.sqrt(base*a));
+ if(early&&lead<=5&&base>=500&&Number.isFinite(rain)&&rain>=0&&rain<=.2){
+  if(a<500&&a<=1.25*b&&model<=9000)return Math.min(base,Math.round(a*1.1));
+  if(code==="VVTX"&&lead<=4&&a>=500&&a<=1800&&b>=a*1.2&&model<=8000)
+   return Math.min(base,Math.round(a*Math.max(.25,Math.pow(a/b,lead))));
+ }
+ return base;
+}
 let siteVisManual=null, siteVisOff=false;
 function showSiteVis(){
  let el=$("siteVis3");
@@ -243,7 +261,7 @@ function showSiteVis(){
  const targets=rows.filter(r=>(obs.src==="METAR tự động"?r.stamp>clock:r.stamp>=current)&&diff(r.stamp,obs.s)>0&&diff(r.stamp,obs.s)<=10);
  let body="";
  for(const r of targets){
-  const v=extendedVis(obs.a,r.v,Math.ceil(diff(r.stamp,obs.s)),data.code,Number(r.stamp.slice(11,13)),previous);
+  const v=localVisibility(obs.a,r.v,Math.ceil(diff(r.stamp,obs.s)),data.code,Number(r.stamp.slice(11,13)),previous,r.a,Number.isFinite(r.t)&&Number.isFinite(r.td)?r.spread:null);
   if(v===null)continue;
   if(v===r.v || (v===10000 && r.v>=10000)){
    body+='<div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;padding:6px 0"><span>'+stamp(r.stamp)+'</span><span>'+esc(vis(r))+'</span><span>Giữ gốc</span></div>';
@@ -253,7 +271,7 @@ function showSiteVis(){
   r.v=r.visibility_m=v;r.cap=v>=10000;r.vis_source="Thử nghiệm · "+obs.src+" "+stamp(obs.s)+" · gốc "+r.siteVisOriginal;
   body+='<div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;padding:6px 0;align-items:center"><span>'+stamp(r.stamp)+'</span><span>'+esc(r.siteVisOriginal)+'</span><b>'+badge(r)+'</b></div>';
  }
- box.innerHTML=body?'<div>'+obs.src+' · '+full(obs.s)+' · '+(obs.a>=9999?"≥10 km":obs.a+' m')+'</div><div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;margin-top:10px"><b>Giờ</b><b>Gốc</b><b>Hiệu chỉnh</b></div>'+body+'<small>Giờ 4–10 giảm dần trọng số quan trắc từ 32% xuống 8% trong phép tính kết hợp. Pleiku có quy tắc riêng. Mây, mưa và nhãn hiện tượng giữ nguyên. Nếu sương mù mới hình thành, số đo trước đó có thể khiến dự báo cao quá.</small>':"Chưa có mốc dự báo phù hợp trong 10 giờ sau quan trắc.";
+ box.innerHTML=body?'<div>'+obs.src+' · '+full(obs.s)+' · '+(obs.a>=9999?"≥10 km":obs.a+' m')+'</div><div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;margin-top:10px"><b>Giờ</b><b>Gốc</b><b>Hiệu chỉnh</b></div>'+body+'<small>Hiệu chỉnh thử nghiệm. Hai số đo cách nhau 1 giờ giúp xét xu hướng khi mưa nhẹ hoặc sương sớm. Thọ Xuân và Pleiku có quy tắc riêng. Mây, mưa và nhãn hiện tượng giữ nguyên. Nếu sương mù mới hình thành, số đo trước đó có thể khiến dự báo cao quá.</small>':"Chưa có mốc dự báo phù hợp trong 10 giờ sau quan trắc.";
 }
 
 function refresh(keep=false){
