@@ -29,6 +29,8 @@ def calculate(inputs, code, frames=None):
     result = [asdict(row) for row in rows]
     if not result:
         raise ValueError("Thiếu sản phẩm theo giờ.")
+    if inputs.get("_model_cycles"):
+        result[0]["mos_values"] = dict(result[0].get("mos_values") or {}, model_cycles=inputs["_model_cycles"])
     return result
 
 
