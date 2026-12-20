@@ -80,7 +80,17 @@ if code in sites:
     payload["code"] = code
     try:
         rows,stamp,msg = resolve(store.station_key(code,site), now, fetch)
-        updated=label(stamp)
+        updated=stamp.strftime("%H:%M %d/%m")
+        cycles=(getattr(rows[0], "mos_values", None) or {}).get("model_cycles", {})
+        if isinstance(cycles, dict) and cycles:
+            labels=[]
+            for source,title in (("ecmwf_ifs","IFS"),("icon_global","ICON"),("gfs_global","GFS")):
+                try:
+                    run=datetime.fromisoformat(cycles[source].replace("Z","+00:00")).astimezone(now.tzinfo)
+                    labels.append(title + run.strftime(" %Hh" if run.date()==stamp.date() else " %Hh %d/%m"))
+                except (KeyError, AttributeError, ValueError, TypeError):
+                    labels.append(title+" —")
+            updated+=" · Phiên "+" / ".join(labels)
         payload["savedAirport"]=True
         if (now-stamp).total_seconds() >= 10800:
             msg += " Bản dự báo đã lưu từ 3 giờ trở lên."
