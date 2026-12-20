@@ -182,7 +182,7 @@ function showSiteVis(){
   <label>Trước đó 1 giờ (m, tùy chọn)<br><input id="vvPrev" type="number" min="0" max="10000" step="1" inputmode="numeric" style="width:125px;padding:9px;border-radius:7px;border:1px solid #9eb7c2"></label>
   <button type="submit">Tính lại</button><button type="button" id="vvClear">Tắt</button></form>
   <div id="vvResult" aria-live="polite"></div>
-  <small>Nhập số đo tại sân bay đang chọn đúng giờ tròn. Giờ đo giữ nguyên dự báo gốc, chỉ chỉnh 1–3 giờ sau. 9999 hoặc CAVOK quy về ≥10 km. Không nhập RVR. Số nhập chỉ dùng trong phiên này. Bản thử nghiệm dùng số đo gần nhất và xu thế nếu có. Sương có thể hình thành hoặc tan nhanh hơn dự báo.</small>`;
+  <small>Tự lấy METAR cùng sân bay mỗi 30 phút. Nếu cần bổ sung, nhập số đo đúng giờ tròn. Giờ đo giữ nguyên dự báo gốc, chỉ chỉnh 1–3 giờ sau. 9999 hoặc CAVOK quy về ≥10 km. Không nhập RVR. Số nhập chỉ dùng trong phiên này. Bản thử nghiệm dùng số đo gần nhất và xu thế nếu có. Sương có thể hình thành hoặc tan nhanh hơn dự báo.</small>`;
   $("vvForm").onsubmit=e=>{
    e.preventDefault();
    if(!$("vvVal").value.trim())return;
@@ -204,23 +204,30 @@ function showSiteVis(){
   if(ok(a)&&a>=0&&a<=10000)choices.push({s,a,src:"CSV"});
   else if(ok(b)&&b>=0&&b<=10000)choices.push({s,a:b,src:"Kho quan trắc"});
  }
- if(siteVisManual && choices.length && choices[0].s>siteVisManual.s)siteVisManual=null;
- const obs=siteVisOff?null:(siteVisManual||choices[0]);
+ for(const {s,a} of data.metar||[]){
+  if(Number.isFinite(a)&&a>=0&&a<=10000&&!choices.some(x=>x.s===s))
+   choices.push({s,a,src:"METAR tự động"});
+ }
+ choices.sort((x,y)=>y.s.localeCompare(x.s));
+ const clock=data.now.slice(0,16);
+ const latest=choices.find(x=>x.src!=="METAR tự động"||(diff(clock,x.s)>=0&&diff(clock,x.s)<=1.5));
+ if(siteVisManual && latest && latest.s>siteVisManual.s)siteVisManual=null;
+ const obs=siteVisOff?null:(siteVisManual||latest);
  $("vvClear").textContent=siteVisOff?"Bật":"Tắt";
  $("vvClear").onclick=()=>{siteVisManual=null;siteVisOff=!siteVisOff;$("vvVal").value=$("vvPrev").value="";refresh(true)};
  const box=$("vvResult");
- $("vvTitle").textContent="Tầm nhìn 3 giờ tới · Nhập quan trắc "+data.code;
- if(!obs){box.textContent="Đang dùng dự báo gốc. Nhập tầm nhìn ngang theo mét hoặc tải CSV quan trắc tại mục Đối chiếu.";return}
+ $("vvTitle").textContent="Tầm nhìn 3 giờ tới · "+data.code+(siteVisOff?" · Đã tắt":data.metarError?" · Lỗi đọc METAR":" · Chưa có METAR mới");
+ if(!obs){box.textContent=siteVisOff?"Đang dùng dự báo gốc. Nhấn Bật để dùng quan trắc.":"Đang dùng dự báo gốc. Cần METAR tại sân bay trong 90 phút qua hoặc số đo bổ sung.";return}
  const measured=obs.a===9999?10000:obs.a;
- $("vvTitle").textContent=data.code+" · Đo "+full(obs.s)+" · "+(measured===10000?"≥10 km":measured+" m")+" · Dự báo 3 giờ tới";
+ $("vvTitle").textContent=data.code+" · "+obs.src+" "+full(obs.s)+" · "+(measured===10000?"≥10 km":measured+" m")+" · Dự báo 3 giờ tới";
  const previous=obs.prev??choices.find(x=>diff(obs.s,x.s)===1)?.a??null;
- const targets=rows.filter(r=>r.stamp>=current&&diff(r.stamp,obs.s)>=1&&diff(r.stamp,obs.s)<=3);
+ const targets=rows.filter(r=>(obs.src==="METAR tự động"?r.stamp>clock:r.stamp>=current)&&diff(r.stamp,obs.s)>0&&diff(r.stamp,obs.s)<=3);
  let body="";
  for(const r of targets){
-  const v=siteVisEstimate(obs.a,r.v,diff(r.stamp,obs.s),data.code,Number(r.stamp.slice(11,13)),previous);
+  const v=siteVisEstimate(obs.a,r.v,Math.ceil(diff(r.stamp,obs.s)),data.code,Number(r.stamp.slice(11,13)),previous);
   if(v===null || v===r.v || (v===10000 && r.v>=10000))continue;
   r.siteVisOriginal=vis(r);r.siteVisSource=obs.s;
-  r.v=r.visibility_m=v;r.cap=v>=10000;r.vis_source="Thử nghiệm · đo "+stamp(obs.s)+" · gốc "+r.siteVisOriginal;
+  r.v=r.visibility_m=v;r.cap=v>=10000;r.vis_source="Thử nghiệm · "+obs.src+" "+stamp(obs.s)+" · gốc "+r.siteVisOriginal;
   body+='<div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;padding:6px 0;align-items:center"><span>'+stamp(r.stamp)+'</span><span>'+esc(r.siteVisOriginal)+'</span><b>'+badge(r)+'</b></div>';
  }
  box.innerHTML=body?'<div>'+obs.src+' · '+full(obs.s)+' · '+(obs.a>=9999?"≥10 km":obs.a+' m')+'</div><div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;margin-top:10px"><b>Giờ</b><b>Gốc</b><b>Hiệu chỉnh</b></div>'+body+'<small>Mây, mưa và nhãn hiện tượng giữ nguyên. Nếu sương mù mới hình thành, số đo trước đó có thể khiến dự báo cao quá.</small>':"Không có thay đổi cho các giờ còn lại.";
