@@ -23,7 +23,7 @@ header[data-testid=stHeader], [data-testid=stToolbar], [data-testid=stStatusWidg
 [data-testid=stVerticalBlock]{gap:0!important}
 iframe[title*="sanbay_panel"]{display:block;height:100vh!important;height:100dvh!important;width:100%!important;border:0}
 </style>""",unsafe_allow_html=True)
-panel = components.declare_component("sanbay_panel_layers_v2",path=str(Path(__file__).parent/"panel"))
+panel = components.declare_component("sanbay_panel_layers_v3",path=str(Path(__file__).parent/"panel"))
 sites = {v["code"]: dict(v, name=k.removeprefix("Sân bay ").split(" (")[0])
          for k,v in AIRPORT_DATABASE.items()}
 now = datetime.now(ZoneInfo(TIMEZONE))
@@ -124,7 +124,32 @@ if code in sites:
         except Exception:
             logging.warning("Không có bản lưu khả dụng",exc_info=True)
 
+@st.cache_data(ttl=120, max_entries=48, show_spinner=False)
+def metar_rows(url, code, _key):
+    import requests
+    if not _key or _key.startswith("sb_secret_"):
+        raise SourceError("Thiếu khóa đọc")
+    repo = Repository(url, _key)
+    response = requests.get(url.rstrip("/") + "/rest/v1/sanbay_metar",
+        headers=repo.headers, params={"code": "eq."+code, "order":"observed.desc",
+        "select":"code,observed,visibility_m","limit":24}, timeout=(3,5), allow_redirects=False)
+    response.raise_for_status()
+    return response.json()
+
+
 if payload.get("hours"):
+    payload["metar"] = []
+    try:
+        for item in metar_rows(setting("SUPABASE_URL"), code, setting("SUPABASE_PUBLISHABLE_KEY")):
+            when_obs = datetime.fromisoformat(item["observed"].replace("Z", "+00:00"))
+            metres = item["visibility_m"]
+            if (item["code"] == code and when_obs.tzinfo and type(metres) is int
+                    and 0 <= metres <= 10000 and 0 <= (now-when_obs).total_seconds() <= 9000):
+                payload["metar"].append(dict(s=when_obs.astimezone(now.tzinfo).strftime("%Y-%m-%dT%H:%M"), a=metres))
+    except Exception:
+        payload["metarError"] = True
+        logging.warning("Không đọc được METAR %s", code)
+
     try:
         frames,when,msg = resolve(store.GRID, now, fetch)
         payload["regional"],payload["circulation"]=shared_ifs.report(frames,site["lat"],site["lon"])
