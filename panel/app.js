@@ -9,7 +9,7 @@ const stamp=s=>s.slice(11,16),date=s=>s.slice(8,10)+"/"+s.slice(5,7),full=s=>sta
 const diff=(a,b)=>(Date.parse(a+"Z")-Date.parse(b+"Z"))/3600000;
 const ok=Number.isFinite,fmt=(v,d=0)=>ok(v)?v.toFixed(d):"—";
 const wind=v=>$("wind").value==="m/s"?v/3.6:v,wu=()=>$("wind").value,cu=()=>$("cloud").value;
-const cloud=v=>v*(cu()==="m"?.3048:1),spd=v=>fmt(v,wu()==="m/s"?1:0);
+const cloud=v=>ok(v)&&v>=0?v*(cu()==="m"?.3048:1):null,spd=v=>fmt(v,wu()==="m/s"?1:0);
 const band=v=>!ok(v)?-1:v<500?0:v<1000?1:v<3000?2:v<5000?3:v<10000?4:5;
 const badge=r=>'<span class="badge v'+band(r.v)+'">'+vis(r)+'</span>';
 function vis(r){
@@ -392,7 +392,8 @@ function renderTable(keep=false){
  const box=$("table"),x=box.scrollLeft,y=box.scrollTop,opened=new Set([...box.querySelectorAll("details[open]")].map(e=>e.dataset.k));
  const compact=$("group").selectedIndex===1;
  box.classList.toggle("compact",compact);
- const keys=[["v","b","w","a","g","ts","t","td","p","wx"],["v","b","w","a"],["p","ts","a","rh","v","g","w","t","td","wx"],["t","td","rh","spread","v","w","b","a","wx"],["v","b","w","g","low","rh","t","td","a","wx"]][$("group").selectedIndex];
+ const groups=["v b w a g ts t td p","v b w a","p ts a rh v g w t td","t td rh spread v w b a","v b w g low rh t td a"];
+ const keys=["wx",...groups[$("group").selectedIndex].split(" ")];
  const labels={v:"Tầm nhìn",b:"Chân mây|"+cu(),w:"Gió|"+wu(),g:"Giật|"+wu(),ts:"Dông|%",p:"Mưa|%",a:"Mưa|mm",low:"Mây thấp|%",rh:"Ẩm|%",t:"Nhiệt|°C",td:"Điểm sương|°C",spread:"T − Td|°C",wx:"Hiện tượng"};
  const cell=v=>"<span>"+v+"</span>";
  const head='<div class="row head">'+cell("Giờ")+keys.map(k=>cell(labels[k].replace("|","<small>")+(labels[k].includes("|")?"</small>":""))).join("")+"</div>";
@@ -454,4 +455,3 @@ function compare(){
  $("comparison").innerHTML=body?"<table><tr><th>Giờ</th><th>Yếu tố</th><th>Quan trắc</th><th>Dự báo</th><th>Sai lệch</th></tr>"+body+"</table>":"Chưa có cặp dự báo và quan trắc cùng sân bay, cùng giờ.";
 }
 post("componentReady",{apiVersion:1});
-

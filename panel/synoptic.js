@@ -653,6 +653,74 @@ function synImpact(rs){
  }
  return groups.map(g=>synRange(g.hours)+" "+esc(g.wx)).join(" · ");
 }
+// Compare equally spaced valid times in the same model run.
+function fieldTrend(rs,signal){
+ const reg=data.regional||{};
+ const hits=rs.filter(r=>signal?.hits?.includes(r.stamp));
+ const target=hits.length?hits:rs;
+ const t=target[Math.floor((target.length-1)/2)].stamp;
+ const times=[-6,0,6].map(h=>new Date(Date.parse(t+"Z")+h*3600000).toISOString().slice(0,16));
+ const ps=times.map(k=>reg[k]);
+ if(!ps[1]||(!ps[0]&&!ps[2]))return "";
+ const id=signal?.id;
+ const key={vortex:"cycloneAt",anti:"anticycloneAt",troughEW:"troughEWAxis",monsoonTrough:"troughEWAxis",troughNS:"troughNSAxis"}[id];
+ const lat=key==="troughEWAxis",point=key?.endsWith("At");
+ const pos=ps.map(p=>{
+  const v=p?.[key];
+  if(!key||!ok(p?.p))return null;
+  const magnitude=p[key.replace(/(Axis|At)$/,"")];
+  if(!ok(magnitude)||magnitude<=0)return null;
+  if(point)return Array.isArray(v)&&v.length===2&&v.every(ok)?v:null;
+  return ok(v)?(lat?[v,0]:[0,v]):null;
+ });
+ const loc=v=>point?v[0]+"°B "+v[1]+"°Đ":lat?v[0]+"°B":v[1]+"°Đ";
+ let trend="",values=[],unit="",label="";
+ if(pos.every(Boolean)){
+  const [[y0,x0],[y1,x1],[y2,x2]]=pos;
+  const dy=y2-y0,dx=x2-x0;
+  const consistent=(y1-y0)*(y2-y1)>=0&&(x1-x0)*(x2-x1)>=0;
+  label=point?"Vị trí xoáy trên lưới":"Trục rãnh trên lưới";
+  values=pos.map(loc);
+  trend=!consistent?"Vị trí dao động, chưa rõ hướng":!dx&&!dy?"Chưa thấy đổi ô lưới":
+   "Vị trí tín hiệu lệch về "+compass[(Math.round(Math.atan2(dx,dy)*4/Math.PI)+8)%8];
+  const site=data.sites[data.code];
+  if(consistent&&(dx||dy)&&ok(site.lat)&&ok(site.lon)){
+   const dist=([y,x])=>Math.hypot(point||lat?y-site.lat:0,point||!lat?(x-site.lon)*Math.cos(site.lat*Math.PI/180):0);
+   const [a,b,c]=pos.map(dist);
+   if(a>=b&&b>=c&&a-c>1)trend+=" · gần sân bay hơn";
+   if(a<=b&&b<=c&&c-a>1)trend+=" · xa sân bay hơn";
+  }
+ }else{
+  const opts={
+   cold:["t850","Nhiệt 850 hPa","°C",1],shift:["t850","Nhiệt 850 hPa","°C",1],
+   high:["ns","Chênh áp Bắc–Nam","hPa",.5],possibleNorth:["ns","Chênh áp Bắc–Nam","hPa",.5],
+   fade:["northGap","Chênh áp 26°B–16°B","hPa",.5],eastPressure:["eastBias","Chênh áp Đông–Tây","hPa",.5],
+   low:["z500","Độ cao 500 hPa","m",10],ridge:["z500","Độ cao 500 hPa","m",10],
+   lift:["w700","Dòng thẳng đứng 700 hPa","m/s",.02],subsidence:["w700","Dòng thẳng đứng 700 hPa","m/s",.02],
+   jet:["s200","Gió 200 hPa","m/s",2],se:["s925","Gió 925 hPa","m/s",1],
+   moist:["rh850","Độ ẩm 850 hPa","%",5],conv850:["rh850","Độ ẩm 850 hPa","%",5]
+  };
+  const flow=["swWide","sw","neWide","eastWide","east","dryWest","flow"].includes(id);
+  const fallback=["p","Khí áp khu vực","hPa",.5];
+  let spec=opts[id]||(flow?["s850","Gió 850 hPa","m/s",1]:fallback);
+  const usable=k=>ok(ps[1]?.[k])&&(ok(ps[0]?.[k])||ok(ps[2]?.[k]));
+  if(!usable(spec[0]))spec=fallback;
+  const [k,l,u,limit]=spec;
+  if(!usable(k))return "";
+  label=l;unit=u;
+  const a=ps.map(p=>p?.[k]);
+  values=a.map(v=>numVN(v,k==="w700"?2:1));
+  const delta=(x,y)=>Math.abs(y-x)<limit?0:Math.sign(y-x);
+  const m=ok(a[0])?delta(a[0],a[1]):null,n=ok(a[2])?delta(a[1],a[2]):null;
+  const word=d=>d>0?"tăng":d<0?"giảm":"ít đổi";
+  trend=m===null?"6 giờ tới "+word(n):n===null?"6 giờ trước "+word(m):
+   m===n?(m?"Duy trì xu hướng "+word(m):"Ít thay đổi"):"Trước "+word(m)+", tới "+word(n);
+  if(key)trend+=" · Chưa đủ vị trí để xác định dịch chuyển";
+ }
+ const seq=times.map((k,i)=>synTime({stamp:k})+" "+date(k)+"  "+values[i]).join(" → ");
+ return '<div class="evolution"><b>'+esc(label)+'</b> · '+esc(trend)+'<small>IFS · '+esc(seq+(unit?" "+unit:""))+'</small></div>';
+}
+
 function layerBrief(rs){
  const q=synStats(rs), c=q.context, matches=q.spatial.matches;
  const find=ids=>matches.find(m=>ids.split(" ").includes(m.id));
@@ -663,33 +731,35 @@ function layerBrief(rs){
  const air=(f,rh)=>[f?.dir?"Gió "+f.text:"",ok(rh)?"RH "+fmt(rh)+"%":""].filter(Boolean).join(" · ");
  const row=(label,m,detail)=>'<div><dt>'+label+'</dt><dd>'+esc([title(m),detail].filter(Boolean).join(" · ")||"Thiếu dữ liệu")+'</dd></div>';
  const ground=title(surface)||surfaceSummary(q).title;
- const a=surface||low||near,b=mid||high||top;
+ const a=(c?.main!==mid&&c?.main)||surface||low||near,b=mid||high||top;
  const common=a&&b?a.hits.filter(t=>b.hits.includes(t)):[];
- const together=common.some((t,i)=>i&&diff(t,common[i-1])===1);
+ const together=a!==b&&common.some((t,i)=>i&&diff(t,common[i-1])===1);
  const joint=rs.filter(r=>{
   const p=data.regional?.[r.stamp];
   return p&&p.rh850>=80&&lifting(p);
  });
  const moist=joint.some((r,i)=>i&&diff(r.stamp,joint[i-1].stamp)===1);
- const site=rs.filter(r=>r.rh>=94&&ok(r.spread)&&r.spread<=1&&r.low>=70);
+ const site=rs.filter(r=>r.rh>=94&&ok(r.spread)&&r.spread>=0&&r.spread<=1&&r.low>=70);
  let effect=moist?"Lớp ẩm 850 hPa trùng với hội tụ và dòng lên 700 hPa, thuận lợi cho mây phát triển và mưa.":
- site.length>=2?"Không khí sát đất gần bão hòa, mây thấp nhiều. Tầm nhìn có thể giảm.":
+ site.some((r,i)=>i&&diff(r.stamp,site[i-1].stamp)===1)?"Không khí sát đất gần bão hòa, mây thấp nhiều. Tầm nhìn có thể giảm.":
  mid?.id==="subsidence"?"Tầng giữa khô, dòng giáng có thể hạn chế mây đối lưu.":
  "Chưa đủ dấu hiệu để quy thời tiết tại sân bay cho một hệ thống cụ thể.";
+ const groundEffect=c?.lines?.[0]?.split(" · ").at(-1);
+ const terrain=c?.terrainName?'<p><b>'+esc(c.terrainName)+'</b> · '+esc(groundEffect||"Chưa thấy tác động địa hình rõ trong khung giờ này.")+'</p>':"";
  const heading=together?title(a)+" kết hợp "+title(b).replace(/^[A-ZĐÀ-Ỹ](?=\p{Ll})/u,x=>x.toLocaleLowerCase("vi")):
- title(a)||title(b)||(q.f.dir?"Gió "+q.f.dir+" ở 850 hPa":ground);
+ title(a)||title(b)||ground;
  return '<small>'+esc(c?.label||"")+'</small><h3>'+esc(heading)+'</h3>'+
- '<p class="combination">'+effect+'</p><dl class="layers">'+
+ fieldTrend(rs,a||b)+'<p class="combination">'+esc(effect)+'</p>'+terrain+
+ '<b>'+esc(data.sites[data.code].name)+'</b> · '+synImpact(rs)+
+ '<details class="synHelp"><summary>Mặt đất và các tầng khí quyển</summary><dl class="layers">'+
  row("Mặt đất",surface,surface?(ok(q.p)?numVN(q.p)+" hPa":""):ground)+
  row("925 hPa",near,air(q.f925,q.rh925))+
  row("850 hPa",low,air(q.f,q.rh))+
  row("700 hPa",mid,air(q.f7,q.mid))+
  row("500 hPa",high,air(q.f5))+
- row("200 hPa",top,air(q.f200))+'</dl>'+
- '<b>'+esc(data.sites[data.code].name)+'</b> · '+synImpact(rs)+
- (c?.lines.length?'<p>'+esc(c.lines[0].split(" · ").at(-1))+'</p>':"")+
+ row("200 hPa",top,air(q.f200))+'</dl></details>'+
  '<details class="synHelp"><summary>Căn cứ nhận định</summary><p>'+esc(ground)+
- '. Các hình thế cần duy trì hơn nửa khung, có ít nhất hai giờ liền nhau. Chỉ ghép khi cùng xuất hiện ít nhất hai giờ liên tiếp. Gió mạnh trên cao riêng lẻ chưa đủ để kết luận có mưa.</p>'+supportPanel(q)+'</details>';
+ '. Các mốc IFS là trường mô hình cùng phiên, cách nhau 6 giờ. Thay đổi vị trí trên lưới thưa chưa xác nhận đường đi của tâm áp hay front. Các hình thế cần duy trì hơn nửa khung, có ít nhất hai giờ liền nhau. Chỉ ghép khi cùng xuất hiện ít nhất hai giờ liên tiếp. Gió mạnh trên cao riêng lẻ chưa đủ để kết luận có mưa.</p>'+supportPanel(q)+'</details>';
 }
 function renderSynoptic(){
  const box=$("outlook"),prev=$("slot")?.value;
@@ -749,4 +819,3 @@ function briefReason(q){
  if(gap&&q.ns>=1&&["Nam","Tây Nam"].includes(q.f.dir))return gap+"Gió "+q.f.dir+" ở 850 hPa chưa ủng hộ nhận định không khí lạnh tràn xuống.";
  return (gap||(q.f.dir?"Gió trung bình ở 850 hPa "+q.f.text+". ":""))+"Chưa thấy hệ thống chi phối đủ lâu trong kỳ.";
 }
-

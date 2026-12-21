@@ -96,7 +96,7 @@ def _render_word(content: bytes) -> None:
                 except Exception:
                     st.caption("Ảnh này chỉ xem được trong bản gốc.")
     if not rendered:
-        st.info("Chưa đọc được nội dung. Hãy tải bản gốc để xem.")
+        st.info("Chưa đọc được nội dung.")
 
 
 def _catalog(folder: Path) -> dict[str, Path]:
@@ -125,8 +125,7 @@ def _catalog(folder: Path) -> dict[str, Path]:
 def show_model_presentation_modal() -> None:
     files = _catalog(PRESENTATION_DIR)
     if not files:
-        st.info("Máy chủ chưa có tài liệu đọc được. Bạn có thể mở thư mục gốc trên GitHub.")
-        st.link_button("Mở kho tài liệu", "https://github.com/leeki97/SANBAY/tree/main/docs_Khi_tuong_hang_khong")
+        st.info("Máy chủ chưa có tài liệu đọc được.")
         return
     selected = st.selectbox(f"Chọn tài liệu ({len(files)})", list(files))
     file = files[selected]
@@ -135,7 +134,6 @@ def show_model_presentation_modal() -> None:
     except OSError:
         st.error("Không đọc được tệp này. Vui lòng chọn tài liệu khác.")
         return
-    st.download_button("Tải bản gốc", content, file_name=file.name, on_click="ignore")
     try:
         if file.suffix.lower() == ".pdf":
             st.pdf(content, height=540)
@@ -144,10 +142,10 @@ def show_model_presentation_modal() -> None:
         else:
             body = _read_presentation_file(file)
             if not body:
-                st.info("Không có văn bản để hiển thị. Hãy tải bản gốc để xem hình ảnh.")
+                st.info("Không có văn bản để hiển thị.")
             elif file.suffix.lower() == ".md":
                 st.markdown(body)
             else:
                 st.text(body)
     except Exception:
-        st.warning("Không thể xem trước tệp này. Bạn có thể tải bản gốc ở trên.")
+        st.warning("Không thể xem trước tệp này.")
