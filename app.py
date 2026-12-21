@@ -23,7 +23,7 @@ header[data-testid=stHeader], [data-testid=stToolbar], [data-testid=stStatusWidg
 [data-testid=stVerticalBlock]{gap:0!important}
 iframe[title*="sanbay_panel"]{display:block;height:100vh!important;height:100dvh!important;width:100%!important;border:0}
 </style>""",unsafe_allow_html=True)
-panel = components.declare_component("sanbay_panel_layers_v4",path=str(Path(__file__).parent/"panel"))
+panel = components.declare_component("sanbay_panel_bulletin_v5",path=str(Path(__file__).parent/"panel"))
 sites = {v["code"]: dict(v, name=k.removeprefix("Sân bay ").split(" (")[0])
          for k,v in AIRPORT_DATABASE.items()}
 now = datetime.now(ZoneInfo(TIMEZONE))
@@ -177,3 +177,4 @@ if accept(event):
 if command.get("docs") and doc.is_file():
     from ui.presentation import show_model_presentation_modal
     show_model_presentation_modal()
+

@@ -298,3 +298,14 @@ body{display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:mi
  #table.compact .badge{white-space:normal;padding:2px}
  #reading b{display:inline-block;white-space:nowrap}
 }
+.wxReport{line-height:1.55;overflow-wrap:anywhere;font-size:15px}
+.wxReport h4{font-size:16px;color:#086963;margin:18px 0 7px}
+.wxReport>div{margin:5px 0}
+.wxReport ul{list-style:none;padding:0;margin:0}
+.wxReport li{display:grid;grid-template-columns:9.5em 1fr;border-top:1px solid var(--line);padding:8px 0;gap:8px}
+.wxReport li>b{color:#086963}
+.wxReport li div{color:#425d70;font-size:14px}
+.wxReport strong{color:var(--ink);font-size:15px}
+.wxReport .evolution{background:#edf8f7;padding:7px 10px;border-radius:6px}
+.wxReport small{display:block}
+@media(max-width:600px){.wxReport li{grid-template-columns:1fr;gap:2px}.wxReport{font-size:14px}}

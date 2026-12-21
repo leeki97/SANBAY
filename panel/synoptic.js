@@ -763,10 +763,12 @@ function layerBrief(rs){
 }
 function renderSynoptic(){
  const box=$("outlook"),prev=$("slot")?.value;
+ const forecast=day?view:view.filter(r=>r.stamp>=current);
  const blocks=timeBlocks(view);
  $("period").hidden=true;
  if(!blocks.length){box.textContent="Không có giờ dự báo trong kỳ.";return}
- box.innerHTML='<select aria-label="Khung giờ hình thế" id="slot"></select><article id="layerBody"></article>';
+ box.innerHTML=(forecast.length?periodBulletin(forecast,range,!!day):"<p>Chưa có dữ liệu cho thời hạn đã chọn.</p>")+
+  '<details class="synHelp" id="sixHour"><summary>Chi tiết từng tầng theo khung giờ</summary><select aria-label="Khung giờ hình thế"  id="slot"></select><article id="layerBody"></article></details>';
  const slot=$("slot");
  for(const block of blocks)slot.add(new Option(date(block[0].stamp)+" · "+synRange(block),block[0].stamp));
  slot.value=blocks.find(b=>b[0].stamp===prev)?.[0].stamp||
@@ -819,3 +821,5 @@ function briefReason(q){
  if(gap&&q.ns>=1&&["Nam","Tây Nam"].includes(q.f.dir))return gap+"Gió "+q.f.dir+" ở 850 hPa chưa ủng hộ nhận định không khí lạnh tràn xuống.";
  return (gap||(q.f.dir?"Gió trung bình ở 850 hPa "+q.f.text+". ":""))+"Chưa thấy hệ thống chi phối đủ lâu trong kỳ.";
 }
+
+
