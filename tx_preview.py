@@ -58,9 +58,14 @@ def compute(day,ifs,gfs):
     d["base"]=[r.visibility_m for r in rows]
     event=selective(d)
     a=additions(d)
+    from tx_optics import predict, score, band
+    optical=predict(d,a)
+    classes=band(score(d.base,optical.mix))
     valid=a.valid & d[list(IFS.values())].notna().all(axis=1) & d.base.notna()
     return [(h["time"][i],i,bool(event.iloc[i]) if valid.iloc[i] else None,
-             d.base.iloc[i],a.rh925.iloc[i],a.rh850.iloc[i]) for i in range(12,73)]
+             d.base.iloc[i],a.rh925.iloc[i],a.rh850.iloc[i],
+             [int(classes[i]),*[None if pd.isna(x) else round(float(x),1)
+                 for x in optical.iloc[i][["k","g","sw"]]]]) for i in range(12,73)]
 
 def show(st,now,hours,loader):
     def close_trial():
@@ -69,7 +74,13 @@ def show(st,now,hours,loader):
     @st.dialog("Thọ Xuân · Tầm nhìn dưới 3 km",width="large",on_dismiss=close_trial)
     def comparison():
         st.caption("Thử nghiệm 12–72 giờ · Chỉ để đối chiếu. Không dùng để điều hành bay.")
-        st.write("Bản thử nghiệm dùng quy tắc khí tượng. Kiểm tra lịch sử cho thấy số giờ báo giả tăng so với nền IFS. Bảng giờ chính vẫn giữ nguyên.")
+        st.caption("Bảng chính giữ nguyên. Bản vi vật lý chưa giảm được bỏ sót trên toàn hạn.")
+        with st.expander("Kiểm chứng với 1.563 giờ METAR · 02/10–11/12/2026"):
+            st.caption("38 phiên 00 UTC · Mỗi giờ lấy hạn ngắn nhất có dữ liệu. Hiệu chỉnh tháng 4–9. So sánh cũ → mới, đơn vị giờ.")
+            st.table([{"Ngưỡng":h,"Thực tế":n,"Bỏ sót":m,"Báo giả":f}
+                for h,n,m,f in [("< 500 m",5,"4 → 5","54 → 51"),("< 1 km",15,"7 → 8","70 → 63"),("< 3 km",73,"40 → 43","96 → 101")]])
+            st.caption("Dưới 500 m và 1 km so với nền IFS đã xử lý. Dưới 3 km so với quy tắc cũ. Chỉ có 5 giờ dưới 500 m. Mẫu đã dùng đánh giá các thử nghiệm trước.")
+            st.caption("Riêng +12–24h dưới 3 km, bỏ sót 24 → 16 nhưng báo giả 34 → 40. Chưa đạt mục tiêu.")
         with st.spinner("Đang đọc dự báo đã lưu…"):
             cycle,result=loader()
         if not result:
@@ -83,12 +94,27 @@ def show(st,now,hours,loader):
         st.caption("Hạn tính từ giờ khởi báo. Bảng giờ chính có thể dùng phiên khác. Công thức mới chỉ được kiểm chứng trên phiên 00 UTC.")
         start=now.strftime("%Y-%m-%dT%H:00")
         past=st.checkbox("Hiện cả giờ đã qua",key="tx_show_past")
+        compare=st.checkbox("So sánh vi vật lý · 500 m, 1 km, 3 km",key="tx_micro")
+        details=False
+        if compare:
+            st.caption("Nước lỏng ước tính, giả định 120 hạt/cm³. Phân nhóm từ nền IFS và suy giảm quang học. Khi thiếu tín hiệu, điểm dùng nền IFS. Không dùng METAR đầu vào.")
+            details=st.checkbox("Xem từng công thức",key="tx_micro_details")
+            if details:
+                st.caption("Kunkel và Gultepe chỉ xét giọt sương. SW99 xét thêm mưa. Dấu — khi không ước tính được đóng góp. Các cột này không phải tầm nhìn tổng hợp.")
+            if len(result[0])<7:
+                st.info("Đang chờ máy chủ tính bản vi vật lý cho phiên đủ dữ liệu.")
         data=[]
-        for stamp,i,event,base,rh1,rh2 in result:
+        for stamp,i,event,base,rh1,rh2,*extra in result:
             if not past and stamp<start:continue
             def metres(v):
                 return "—" if pd.isna(v) else ("≥10 km" if v>=10000 else f"{v:.0f} m")
-            data.append({"Giờ VN":pd.Timestamp(stamp).strftime("%Hh %d/%m"),
+            fields={}
+            if compare and extra:
+                group,k,g,sw=extra[0]
+                fields["Vi vật lý"]={500:"< 500 m",1000:"500–<1.000 m",3000:"1–<3 km",0:"≥ 3 km"}[group]
+                if details:
+                    fields.update({name:metres(value) for name,value in zip(("Kunkel","Gultepe","SW99"),(k,g,sw))})
+            data.append({"Giờ VN":pd.Timestamp(stamp).strftime("%Hh %d/%m"),**fields,
                          "Thử nghiệm":"Thiếu dữ liệu" if event is None else ("< 3 km" if event else "≥ 3 km"),
                          "Web":metres(web.get(stamp)),"Hạn":f"+{i}h","Nền IFS":metres(base),
                          "RH 925 / 850":"—" if pd.isna(rh1+rh2) else f"{rh1:.0f}% / {rh2:.0f}%"})

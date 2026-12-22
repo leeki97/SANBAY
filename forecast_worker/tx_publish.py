@@ -8,7 +8,7 @@ NAME = "trial-v1-VVTX-12-72"
 
 def publish_trial(products):
     now = datetime.now(timezone.utc)
-    previous = products.request("GET", params=dict(name="eq."+NAME, select="raw_cycle",
+    previous = products.request("GET", params=dict(name="eq."+NAME, select="raw_cycle,formula_version",
         order="raw_cycle.desc.nullslast",limit=1)).json()
     polls = configured_store("sanbay_poll_log").request("GET",params=dict(
         select="details",order="started.desc",limit=1,
@@ -23,8 +23,10 @@ def publish_trial(products):
               for k in ("ecmwf_ifs","gfs_global"))
     if not now-timedelta(hours=24)<cycle<=now or cycle.hour%6 or cycle.minute or cycle.second:
         return
-    if previous and datetime.fromisoformat(previous[0]["raw_cycle"])>=cycle:
-        return
+    if previous:
+        saved=datetime.fromisoformat(previous[0]["raw_cycle"])
+        if saved>cycle or (saved==cycle and previous[0].get("formula_version")=="tx-optics-v2"):
+            return
     sys.path.append(str(Path(__file__).resolve().parents[1]))
     from tx_preview import download, frame, UNITS, GFS, compute
     key=cycle.strftime("%Y-%m-%dT%H:%M")
@@ -37,6 +39,6 @@ def publish_trial(products):
     rows=compute(key,*sources)
     if len(rows)!=61 or any(r[1]!=i or r[2] is None for i,r in enumerate(rows,12)):
         raise ValueError("incomplete trial")
-    data=[[t,i,event,float(v),float(r),float(s)] for t,i,event,v,r,s in rows]
-    products.publish(NAME,data,cycle,cycle.isoformat(),"tx-12-72-v1")
+    data=[[t,i,event,float(v),float(r),float(s),optic] for t,i,event,v,r,s,optic in rows]
+    products.publish(NAME,data,cycle,cycle.isoformat(),"tx-optics-v2")
     print("VVTX thử nghiệm",key,"UTC · 61/61",flush=True)
