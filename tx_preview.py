@@ -70,19 +70,16 @@ def show(st,now,hours,loader):
     def comparison():
         st.caption("Thử nghiệm 12–72 giờ · Chỉ để đối chiếu. Không dùng để điều hành bay.")
         st.write("Bản thử nghiệm dùng quy tắc khí tượng. Kiểm tra lịch sử cho thấy số giờ báo giả tăng so với nền IFS. Bảng giờ chính vẫn giữ nguyên.")
-        with st.spinner("Đang kiểm tra phiên IFS và GFS mới nhất…"):
-            cycle,result,checked,msg=loader()
+        with st.spinner("Đang đọc dự báo đã lưu…"):
+            cycle,result=loader()
         if not result:
-            st.warning(msg or "Chưa có phiên đủ dữ liệu.")
-            st.caption("Kiểm tra lại mỗi 15 phút khi bảng đang mở. Bảng giờ chính vẫn dùng dự báo đã lưu.")
+            st.warning("Chưa đọc được phiên đủ dữ liệu còn hiệu lực.")
+            st.caption("Máy chủ kiểm tra nguồn mỗi 15 phút. Bảng giờ chính vẫn dùng dự báo đã lưu.")
             return
         web={h['stamp']:h.get('visibility_m') for h in hours}
         local=cycle.astimezone(now.tzinfo)
-        stamp_checked=checked.astimezone(now.tzinfo)
         st.markdown(f"**Khởi báo {local:%Hh %d/%m} giờ VN** · {cycle:%H UTC %d/%m}")
-        st.caption(f"Kiểm tra lúc {stamp_checked:%H:%M %d/%m} giờ VN · Tự kiểm tra mỗi 15 phút khi mở bảng.")
-        if msg:
-            st.caption(msg+" Đang hiển thị phiên đủ dữ liệu gần nhất đã tải.")
+        st.caption("Máy chủ kiểm tra mỗi 15 phút kể cả khi đóng web. Chỉ cập nhật khi IFS và GFS đủ 61 mốc cùng phiên.")
         st.caption("Hạn tính từ giờ khởi báo. Bảng giờ chính có thể dùng phiên khác. Công thức mới chỉ được kiểm chứng trên phiên 00 UTC.")
         start=now.strftime("%Y-%m-%dT%H:00")
         past=st.checkbox("Hiện cả giờ đã qua",key="tx_show_past")

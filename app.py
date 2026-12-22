@@ -179,21 +179,29 @@ if command.get("docs") and doc.is_file():
     show_model_presentation_modal()
 
 
-# The component already refreshes every five minutes while the tab is visible.
-# Share completed runs across viewers and poll at most once per 15 minutes.
-@st.cache_data(ttl=86400, max_entries=12, show_spinner=False)
-def vvtx_profile_source(cycle, model):
-    from tx_preview import download, frame, UNITS, GFS
-    raw=download(cycle,model)
-    d=frame(raw,UNITS if model=="ecmwf_ifs" else GFS,cycle)
-    if d.iloc[1:].isna().any().any():
-        raise ValueError("Phiên đang cập nhật")
-    return raw
+@st.cache_data(ttl=120,max_entries=2,show_spinner=False)
+def read_trial(url,_key):
+    import base64,json,zlib
+    from datetime import timezone
+    rows=Repository(url,_key).request("GET",params=dict(
+        name="eq.trial-v1-VVTX-12-72",select="raw_cycle,body",
+        order="raw_cycle.desc.nullslast",limit=1)).json()
+    if not rows:
+        raise SourceError("Chưa có bản thử nghiệm")
+    cycle=datetime.fromisoformat(rows[0]["raw_cycle"]).astimezone(timezone.utc)
+    data=json.loads(zlib.decompress(base64.b64decode(rows[0]["body"],validate=True)))
+    if len(data)!=61 or any(r[1]!=i or not isinstance(r[2],bool) for i,r in enumerate(data,12)):
+        raise ValueError("Thiếu giờ")
+    return cycle,data
 
-@st.cache_resource(show_spinner=False)
-def vvtx_latest():
-    from tx_cycles import Latest
-    return Latest()
+def trial_snapshot():
+    try:
+        cycle,data=read_trial(setting("SUPABASE_URL"),setting("SUPABASE_PUBLISHABLE_KEY"))
+        if data[-1][0] >= now.strftime("%Y-%m-%dT%H:00"):
+            return cycle,data
+    except Exception:
+        logging.warning("VVTX trial unavailable")
+    return None,[]
 
 if code!="VVTX" or command.get("docs") or command.get("newAirport"):
     state.tx_open=False
@@ -201,5 +209,5 @@ elif command.get("txTrial"):
     state.tx_open=True
 
 if state.get("tx_open") and payload.get("hours"):
-    from tx_preview import show, compute
-    show(st,now,payload["hours"],lambda: vvtx_latest().get(now,vvtx_profile_source,compute))
+    from tx_preview import show
+    show(st,now,payload["hours"],trial_snapshot)
