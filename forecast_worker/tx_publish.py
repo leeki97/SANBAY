@@ -25,7 +25,7 @@ def publish_trial(products):
         return
     if previous:
         saved=datetime.fromisoformat(previous[0]["raw_cycle"])
-        if saved>cycle or (saved==cycle and previous[0].get("formula_version")=="tx-optics-v2"):
+        if saved>cycle or (saved==cycle and previous[0].get("formula_version")=="tx-lead-v3"):
             return
     sys.path.append(str(Path(__file__).resolve().parents[1]))
     from tx_preview import download, frame, UNITS, GFS, compute
@@ -36,9 +36,13 @@ def publish_trial(products):
         if frame(data,units,key).iloc[1:].isna().any().any():
             raise ValueError("incomplete source")
         sources.append(data)
-    rows=compute(key,*sources)
+    params=configured_store("sanbay_calibration").request("GET",params={
+        "select":"parameters","id":"eq.vvtx-lead-v3","limit":1}).json()
+    if not params or not params[0]["parameters"]:
+        raise ValueError("Thiếu cấu hình hạn VVTX")
+    rows=compute(key,*sources,model=params[0]["parameters"])
     if len(rows)!=61 or any(r[1]!=i or r[2] is None for i,r in enumerate(rows,12)):
         raise ValueError("incomplete trial")
     data=[[t,i,event,float(v),float(r),float(s),optic] for t,i,event,v,r,s,optic in rows]
-    products.publish(NAME,data,cycle,cycle.isoformat(),"tx-optics-v2")
+    products.publish(NAME,data,cycle,cycle.isoformat(),"tx-lead-v3")
     print("VVTX thử nghiệm",key,"UTC · 61/61",flush=True)

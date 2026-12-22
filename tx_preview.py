@@ -36,7 +36,7 @@ def frame(raw, units, day):
         raise ValueError("Lệch phiên")
     return pd.DataFrame({key:h[key][:73] for key in units},index=times).replace([np.inf,-np.inf],np.nan)
 
-def compute(day,ifs,gfs):
+def compute(day,ifs,gfs,model=None):
     # Worker modules use model_fields as a top-level import.
     worker=str(Path(__file__).resolve().parent/"forecast_worker")
     if worker not in sys.path:
@@ -61,11 +61,13 @@ def compute(day,ifs,gfs):
     from tx_optics import predict, score, band
     optical=predict(d,a)
     classes=band(score(d.base,optical.mix))
-    valid=a.valid & d[list(IFS.values())].notna().all(axis=1) & d.base.notna()
+    from tx_leads import classify
+    lead_band=classify(d,a,optical,model) if model else np.zeros(len(d),dtype=int)
+    valid=(lead_band>=0)&a.valid & d[list(IFS.values())].notna().all(axis=1) & d.base.notna()
     return [(h["time"][i],i,bool(event.iloc[i]) if valid.iloc[i] else None,
              d.base.iloc[i],a.rh925.iloc[i],a.rh850.iloc[i],
              [int(classes[i]),*[None if pd.isna(x) else round(float(x),1)
-                 for x in optical.iloc[i][["k","g","sw"]]]]) for i in range(12,73)]
+                 for x in optical.iloc[i][["k","g","sw"]]],int(lead_band[i]) if model else None]) for i in range(12,73)]
 
 def show(st,now,hours,loader):
     def close_trial():
@@ -74,13 +76,14 @@ def show(st,now,hours,loader):
     @st.dialog("Thọ Xuân · Tầm nhìn dưới 3 km",width="large",on_dismiss=close_trial)
     def comparison():
         st.caption("Thử nghiệm 12–72 giờ · Chỉ để đối chiếu. Không dùng để điều hành bay.")
-        st.caption("Bảng chính giữ nguyên. Bản vi vật lý chưa giảm được bỏ sót trên toàn hạn.")
-        with st.expander("Kiểm chứng với 1.563 giờ METAR · 02/10–11/12/2026"):
-            st.caption("38 phiên 00 UTC · Mỗi giờ lấy hạn ngắn nhất có dữ liệu. Hiệu chỉnh tháng 4–9. So sánh cũ → mới, đơn vị giờ.")
-            st.table([{"Ngưỡng":h,"Thực tế":n,"Bỏ sót":m,"Báo giả":f}
-                for h,n,m,f in [("< 500 m",5,"4 → 5","54 → 51"),("< 1 km",15,"7 → 8","70 → 63"),("< 3 km",73,"40 → 43","96 → 101")]])
-            st.caption("Dưới 500 m và 1 km so với nền IFS đã xử lý. Dưới 3 km so với quy tắc cũ. Chỉ có 5 giờ dưới 500 m. Mẫu đã dùng đánh giá các thử nghiệm trước.")
-            st.caption("Riêng +12–24h dưới 3 km, bỏ sót 24 → 16 nhưng báo giả 34 → 40. Chưa đạt mục tiêu.")
+        st.caption("Bản theo hạn chưa giảm đồng thời bỏ sót và báo giả ở cả 3 ngưỡng. Bảng chính giữ nguyên.")
+        with st.expander("Kiểm chứng METAR theo hạn · Thọ Xuân"):
+            import json
+            results=json.loads(Path(__file__).with_name("tx_eval.json").read_text())
+            cohort=st.radio("Phiên khởi báo",list(results),horizontal=True,key="tx_cohort")
+            st.caption("Đơn vị giờ · Vi vật lý cũ → Theo hạn. Mỗi giờ tính một lần trong từng nhóm hạn. Không cộng các nhóm.")
+            st.table(results[cohort])
+            st.caption("Hiệu chỉnh tháng 4–9/2026. Đối chiếu METAR giờ tròn từ 02/10 đến 11/12/2026. Các phiên 12 UTC mới tải có thể trùng giờ quan trắc với phiên 00 UTC. Mẫu dưới 500 m còn ít.")
         with st.spinner("Đang đọc dự báo đã lưu…"):
             cycle,result=loader()
         if not result:
@@ -91,9 +94,13 @@ def show(st,now,hours,loader):
         local=cycle.astimezone(now.tzinfo)
         st.markdown(f"**Khởi báo {local:%Hh %d/%m} giờ VN** · {cycle:%H UTC %d/%m}")
         st.caption("Máy chủ kiểm tra mỗi 15 phút kể cả khi đóng web. Chỉ cập nhật khi IFS và GFS đủ 61 mốc cùng phiên.")
-        st.caption("Hạn tính từ giờ khởi báo. Bảng giờ chính có thể dùng phiên khác. Công thức mới chỉ được kiểm chứng trên phiên 00 UTC.")
+        st.caption("Hạn tính từ giờ khởi báo. Bảng giờ chính có thể dùng phiên khác. Đã đối chiếu các phiên 00 và 12 UTC.")
         start=now.strftime("%Y-%m-%dT%H:00")
         past=st.checkbox("Hiện cả giờ đã qua",key="tx_show_past")
+        bylead=st.checkbox("So sánh theo hạn · 12–24h, 25–48h, 49–72h",key="tx_by_lead")
+        if bylead:
+            st.caption("Ước tính theo nhóm tầm nhìn, không dùng METAR làm đầu vào. Dấu — khi phiên cũ chưa có kết quả.")
+        labels={500:"< 500 m",1000:"500–<1.000 m",3000:"1–<3 km",0:"≥ 3 km"}
         compare=st.checkbox("So sánh vi vật lý · 500 m, 1 km, 3 km",key="tx_micro")
         details=False
         if compare:
@@ -109,9 +116,11 @@ def show(st,now,hours,loader):
             def metres(v):
                 return "—" if pd.isna(v) else ("≥10 km" if v>=10000 else f"{v:.0f} m")
             fields={}
+            if bylead:
+                fields["Theo hạn"]=labels.get(extra[0][4],"—") if extra and len(extra[0])>4 else "—"
             if compare and extra:
-                group,k,g,sw=extra[0]
-                fields["Vi vật lý"]={500:"< 500 m",1000:"500–<1.000 m",3000:"1–<3 km",0:"≥ 3 km"}[group]
+                group,k,g,sw=extra[0][:4]
+                fields["Vi vật lý"]=labels[group]
                 if details:
                     fields.update({name:metres(value) for name,value in zip(("Kunkel","Gultepe","SW99"),(k,g,sw))})
             data.append({"Giờ VN":pd.Timestamp(stamp).strftime("%Hh %d/%m"),**fields,
