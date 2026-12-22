@@ -24,6 +24,7 @@ function selectTabs(id,names,active,cb){
 const page=$("page"),nav=$("jumps");
 let section="hourly";
 function updateJumps(){
+ $("txTrial").hidden=section!=="hourly"||data?.code!=="VVTX";
  for(const button of nav.children){
   const id=button.dataset.target, active=id===section;
   $(id==="synoptic"?"outlookGrid":id).hidden=!active;
@@ -86,6 +87,7 @@ $("open").onclick=()=>$("menu").showModal();
 $("legend").onclick=()=>$("key").showModal();
 $("colors").innerHTML=["Dưới 500 m","500 đến dưới 1.000 m","1 đến dưới 3 km","3 đến dưới 5 km","5 đến dưới 10 km","Từ 10 km"].map((v,i)=>`<p><span class="badge v${i}">${v}</span></p>`).join("");
 $("dismiss").onclick=()=>{$("hint").hidden=true;save("hint","no")};
+$("txTrial").onclick=()=>{if(!pending&&data?.code==="VVTX")send({code:"VVTX",txTrial:true})};
 $("docs").onclick=()=>{$("menu").close();send({code:$("site").value,docs:true})};
 $("reload").onclick=()=>{$("menu").close();request($("site").value,true)};
 $("home").onclick=()=>{if(!data||pending)return;day="";$("past").checked=false;refresh();$("table").scrollTop=0;goToSection(section)};

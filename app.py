@@ -23,7 +23,7 @@ header[data-testid=stHeader], [data-testid=stToolbar], [data-testid=stStatusWidg
 [data-testid=stVerticalBlock]{gap:0!important}
 iframe[title*="sanbay_panel"]{display:block;height:100vh!important;height:100dvh!important;width:100%!important;border:0}
 </style>""",unsafe_allow_html=True)
-panel = components.declare_component("sanbay_panel_bulletin_v5",path=str(Path(__file__).parent/"panel"))
+panel = components.declare_component("sanbay_panel_vvtx_v6",path=str(Path(__file__).parent/"panel"))
 sites = {v["code"]: dict(v, name=k.removeprefix("Sân bay ").split(" (")[0])
          for k,v in AIRPORT_DATABASE.items()}
 now = datetime.now(ZoneInfo(TIMEZONE))
@@ -178,3 +178,28 @@ if command.get("docs") and doc.is_file():
     from ui.presentation import show_model_presentation_modal
     show_model_presentation_modal()
 
+
+# On-demand only. A failed trial must never block the main dashboard.
+@st.cache_data(ttl=86400, max_entries=6, show_spinner=False)
+def vvtx_profile_source(day, model):
+    from tx_preview import download
+    return download(day,model)
+
+@st.cache_data(ttl=900, max_entries=3, show_spinner=False)
+def vvtx_trial(day):
+    from urllib.error import HTTPError
+    try:
+        from tx_preview import compute
+        result=compute(day,vvtx_profile_source(day,"ecmwf_ifs"),vvtx_profile_source(day,"gfs_global"))
+        if any(row[2] is not None for row in result):
+            return result,""
+    except HTTPError as error:
+        if error.code==429:
+            return [],"Open-Meteo giới hạn lượt gọi. Thử lại sau 15 phút."
+    except Exception:
+        logging.exception("VVTX thử nghiệm 925–850 hPa")
+    return [],"Chưa có đủ dữ liệu cùng phiên IFS và GFS. Bảng giờ vẫn dùng dự báo đã lưu."
+
+if code=="VVTX" and command.get("txTrial") and not command.get("docs") and payload.get("hours"):
+    from tx_preview import show
+    show(st,now,payload["hours"],vvtx_trial)
