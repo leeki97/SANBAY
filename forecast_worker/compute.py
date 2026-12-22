@@ -145,6 +145,13 @@ def main():
     products = configured_store("sanbay_runs")
     expected = args.codes is not None or args.cycle is not None
     success = publish(raw, products, codes or [*SITES, "IFS25"], args.cycle, args.recompute, expected)
+    if not args.cycle and (not codes or "VVTX" in codes):
+        try:
+            from tx_publish import publish_trial
+            publish_trial(products)
+        except Exception as exc:
+            print("VVTX thử nghiệm chưa cập nhật:",type(exc).__name__,getattr(exc,"code",""),flush=True)
+            success=False
     return 0 if success else 1
 
 
