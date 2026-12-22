@@ -179,27 +179,27 @@ if command.get("docs") and doc.is_file():
     show_model_presentation_modal()
 
 
-# On-demand only. A failed trial must never block the main dashboard.
-@st.cache_data(ttl=86400, max_entries=6, show_spinner=False)
-def vvtx_profile_source(day, model):
-    from tx_preview import download
-    return download(day,model)
+# The component already refreshes every five minutes while the tab is visible.
+# Share completed runs across viewers and poll at most once per 15 minutes.
+@st.cache_data(ttl=86400, max_entries=12, show_spinner=False)
+def vvtx_profile_source(cycle, model):
+    from tx_preview import download, frame, UNITS, GFS
+    raw=download(cycle,model)
+    d=frame(raw,UNITS if model=="ecmwf_ifs" else GFS,cycle)
+    if d.iloc[1:].isna().any().any():
+        raise ValueError("Phiên đang cập nhật")
+    return raw
 
-@st.cache_data(ttl=900, max_entries=3, show_spinner=False)
-def vvtx_trial(day):
-    from urllib.error import HTTPError
-    try:
-        from tx_preview import compute
-        result=compute(day,vvtx_profile_source(day,"ecmwf_ifs"),vvtx_profile_source(day,"gfs_global"))
-        if any(row[2] is not None for row in result):
-            return result,""
-    except HTTPError as error:
-        if error.code==429:
-            return [],"Open-Meteo giới hạn lượt gọi. Thử lại sau 15 phút."
-    except Exception:
-        logging.exception("VVTX thử nghiệm 925–850 hPa")
-    return [],"Chưa có đủ dữ liệu cùng phiên IFS và GFS. Bảng giờ vẫn dùng dự báo đã lưu."
+@st.cache_resource(show_spinner=False)
+def vvtx_latest():
+    from tx_cycles import Latest
+    return Latest()
 
-if code=="VVTX" and command.get("txTrial") and not command.get("docs") and payload.get("hours"):
-    from tx_preview import show
-    show(st,now,payload["hours"],vvtx_trial)
+if code!="VVTX" or command.get("docs") or command.get("newAirport"):
+    state.tx_open=False
+elif command.get("txTrial"):
+    state.tx_open=True
+
+if state.get("tx_open") and payload.get("hours"):
+    from tx_preview import show, compute
+    show(st,now,payload["hours"],lambda: vvtx_latest().get(now,vvtx_profile_source,compute))

@@ -21,7 +21,7 @@ def download(day, model):
     keys=IFS if model=="ecmwf_ifs" else GFS
     url=("https://single-runs-api.open-meteo.com/v1/forecast?" +
                      urllib.parse.urlencode(dict(latitude=19.9017,longitude=105.4678,models=model,
-                                 run=day+"T00:00",hourly=",".join(keys),forecast_days=4)))
+                                 run=day,hourly=",".join(keys),forecast_days=4)))
     with urllib.request.urlopen(url, timeout=30) as response:
         return json.load(response)
 
@@ -63,18 +63,27 @@ def compute(day,ifs,gfs):
              d.base.iloc[i],a.rh925.iloc[i],a.rh850.iloc[i]) for i in range(12,73)]
 
 def show(st,now,hours,loader):
-    @st.dialog("Thọ Xuân · Tầm nhìn dưới 3 km",width="large")
+    def close_trial():
+        st.session_state.tx_open=False
+
+    @st.dialog("Thọ Xuân · Tầm nhìn dưới 3 km",width="large",on_dismiss=close_trial)
     def comparison():
         st.caption("Thử nghiệm 12–72 giờ · Chỉ để đối chiếu. Không dùng để điều hành bay.")
         st.write("Bản thử nghiệm dùng quy tắc khí tượng. Kiểm tra lịch sử cho thấy số giờ báo giả tăng so với nền IFS. Bảng giờ chính vẫn giữ nguyên.")
-        day=(now-timedelta(hours=15)).date()
-        with st.spinner("Đang đối chiếu IFS và GFS…"):
-            result,msg=loader(day.isoformat())
-        if msg:
-            st.warning(msg)
+        with st.spinner("Đang kiểm tra phiên IFS và GFS mới nhất…"):
+            cycle,result,checked,msg=loader()
+        if not result:
+            st.warning(msg or "Chưa có phiên đủ dữ liệu.")
+            st.caption("Kiểm tra lại mỗi 15 phút khi bảng đang mở. Bảng giờ chính vẫn dùng dự báo đã lưu.")
             return
         web={h['stamp']:h.get('visibility_m') for h in hours}
-        st.caption(f"Khởi báo {day:%d/%m} lúc 07h Việt Nam (00 UTC). Hạn tính từ lúc khởi báo. Bản web có thể dùng phiên khác.")
+        local=cycle.astimezone(now.tzinfo)
+        stamp_checked=checked.astimezone(now.tzinfo)
+        st.markdown(f"**Khởi báo {local:%Hh %d/%m} giờ VN** · {cycle:%H UTC %d/%m}")
+        st.caption(f"Kiểm tra lúc {stamp_checked:%H:%M %d/%m} giờ VN · Tự kiểm tra mỗi 15 phút khi mở bảng.")
+        if msg:
+            st.caption(msg+" Đang hiển thị phiên đủ dữ liệu gần nhất đã tải.")
+        st.caption("Hạn tính từ giờ khởi báo. Bảng giờ chính có thể dùng phiên khác. Công thức mới chỉ được kiểm chứng trên phiên 00 UTC.")
         start=now.strftime("%Y-%m-%dT%H:00")
         past=st.checkbox("Hiện cả giờ đã qua",key="tx_show_past")
         data=[]
