@@ -25,9 +25,7 @@
 <select id="focusHour" aria-label="Giờ xem dự báo"></select>
 <button id="hourForward" aria-label="Tiến một giờ">›</button>
 <span id="scope"></span></div>
-<button hidden id="txTrial" style="margin:8px 0;padding:10px 14px;border:1px solid #80b9b5;border-radius:10px;background:#f3fcfb;color:#075e5b;font:inherit;cursor:pointer">Tầm nhìn dưới 3 km · Thử nghiệm 12–72 giờ</button>
-<details id="pblTrial" hidden style="padding:10px 14px;margin:8px 0;background:white;border:1px solid #b7d8d4;border-radius:10px"><summary style="cursor:pointer;color:#075e5b;font-weight:600">Tầm nhìn · Chân mây · Mưa | Thử nghiệm 12–72 giờ</summary><div id="pblBody" style="line-height:1.6;font-size:14px"></div></details>
-<details id="mistTrial" hidden style="padding:10px 14px;margin:8px 0;background:white;border:1px solid #b7d8d4;border-radius:10px"><summary style="cursor:pointer;color:#075e5b;font-weight:600">Mù ẩm 1–&lt;3 km · Thử nghiệm 12–72 giờ</summary><div id="mistBody" style="line-height:1.6;font-size:14px"></div></details>
+
 <details id="hourDetails"><summary>Thông số giờ đã chọn</summary><div id="summary"></div></details>
 <div id="outlookGrid"><section id="synoptic"><div class="line"><h2>Dự báo hình thế</h2><small id="period"></small></div>
 <div id="outlook"></div>
@@ -49,7 +47,7 @@
 <label>Nạp CSV quan trắc METAR theo giờ Việt Nam <input type="file" id="file" accept=".csv,text/csv"></label>
 <p>Định dạng <button id="sample">Tải mẫu CSV</button> · Chỉ đọc trong trình duyệt. Để trống giá trị thiếu hoặc bị giới hạn.</p>
 <div id="report"></div><div id="comparison"></div></section>
-<details class="box"><summary>Nguồn và phương pháp dự báo</summary><div id="sources"></div></details>
+<details class="box"><summary>Nguồn và phương pháp dự báo</summary><div id="sources"></div><button hidden id="txTrial" style="margin:8px 0;padding:10px 14px;border:1px solid #80b9b5;border-radius:10px;background:#f3fcfb;color:#075e5b;font:inherit;cursor:pointer">Tầm nhìn dưới 3 km · Thử nghiệm 12–72 giờ</button></details>
 <footer>SANBAY · Giờ Việt Nam (UTC+7) · Dữ liệu dự báo từ <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Không thay thế bản tin khí tượng hàng không chính thức.</footer><button id="backTop">↑ Về đầu trang</button>
 </div></main>
 <dialog id="menu"><form method="dialog"><button class="close" aria-label="Đóng">×</button></form><h2>Cài đặt</h2>
@@ -59,4 +57,4 @@
 <button id="reload">Đọc lại từ kho</button></dialog>
 <dialog id="key"><form method="dialog"><button class="close" aria-label="Đóng">×</button></form>
 <h2>Tầm nhìn</h2><div id="colors"></div><p>Màu hỗ trợ đọc số liệu, không phải tiêu chuẩn khai thác bay. Mũi tên so với giờ liền trước. Dấu — là thiếu dữ liệu.</p></dialog>
-<script src="circulation.js"></script><script src="synoptic.js?v=20261221b"></script><script src="bulletin.js?v=1"></script><script src="chart.js?v=20261221"></script><script src="app.js?v=20261223pbl"></script></body></html>
+<script src="circulation.js"></script><script src="synoptic.js?v=20261221b"></script><script src="bulletin.js?v=1"></script><script src="chart.js?v=20261221"></script><script src="app.js?v=20261223inline"></script></body></html>

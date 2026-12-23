@@ -23,52 +23,19 @@ function selectTabs(id,names,active,cb){
 }
 const page=$("page"),nav=$("jumps");
 let section="hourly";
-function renderMist(){
- const box=$("mistTrial");
- if(!box)return;
- box.hidden=section!=="hourly"||!data;
- const m=data?.mistTrial;
- const body=$("mistBody");
- if(!m?.count){body.textContent="Chưa có đủ giờ dự báo hoặc thiếu phiên IFS.";return}
- const lines=m.hits.map(([when,lead,v])=>`<div><b>${esc(when)} · +${esc(lead)}h</b> · Nền ${fmt(v/1000,2)} km → 1–&lt;3 km</div>`);
- body.innerHTML=`<p>${esc(data.code)} · IFS ${esc(m.run)} giờ VN · ${m.count} mốc còn lại trong hạn 12–72h</p>
- ${lines.join("")||"<p>Chưa ghi nhận tín hiệu bổ sung.</p>"}
- <p>Chỉ xét hai giờ liên tiếp có nền 3–5,5 km, T − Td 0,6–2,5°C, gió ≤2,5 m/s, mây thấp ≥60%, mây tổng ≥80% và mưa ≤0,3 mm/giờ.</p>
- <small>Còn báo giả. Chỉ tham khảo, giữ nguyên bảng chính và mọi dự báo dưới 3 km. Không dùng để quyết định khai thác bay.</small>`;
+function score(r,k){
+ const f=r.mos_values?.pbl,p=f?.prob;
+ if(!Array.isArray(p)||p.length!==5||!p.every(ok)||!(f.lead>=12&&f.lead<=72))return "";
+ const value=i=>p[i]>0&&p[i]<.1?"<0,1":fmt(p[i],1).replace(".",",");
+ return ["Dưới 3 km · "+value(2),"Dưới 305 m · "+value(3),"Mưa/phùn · "+value(4)][k]+" điểm";
 }
-function renderPbl(){
- const box=$("pblTrial"),body=$("pblBody");
- if(!box)return;
- box.hidden=section!=="hourly"||!data;
- if(box.hidden)return;
- const list=rows.filter(r=>r.mos_values?.pbl && diff(r.stamp,current)>=0);
- if(!list.length){body.textContent="Chưa có dữ liệu thử nghiệm trong hạn 12–72 giờ.";return}
- const first=list[0].mos_values.pbl;
+function checks(){
+ const f=rows.find(r=>r.mos_values?.pbl?.audit?.length===5)?.mos_values.pbl;
+ if(!f?.local||!f.direct)return "";
  const names=["Dưới 500 m","Dưới 1 km","Dưới 3 km","Chân mây dưới 1.000 ft","Mưa / phùn"];
- const audit=first.audit;
- const info=first.local?"Đã khớp mô hình theo trạm":"Dùng chung theo nhóm địa hình · Chưa kiểm chứng tại trạm";
- const options=list.map((r,i)=>`<option value="${i}">${esc(full(r.stamp))} (+${r.mos_values.pbl.lead}h)</option>`).join("");
- const old=body.querySelector("select")?.selectedOptions[0]?.text;
- body.innerHTML=`<p>${esc(data.code)} · ${info}</p>
- <label>Giờ Việt Nam <select>${options}</select></label>
- <div class="pblRead"></div>
- <small>Điểm mô hình từ 0 đến 100, chưa xác nhận độ tin cậy xác suất. Chân mây xét lớp thấp nhất khi có báo độ cao. Không thay dự báo chính hoặc dùng để quyết định bay.</small>`;
- const sel=body.querySelector("select");
- if(old)sel.selectedIndex=Math.max(0,[...sel.options].findIndex(o=>o.text===old));
- sel.onchange=()=>{
-  const f=list[sel.selectedIndex].mos_values.pbl;
-  const a=f.direct && first.local && audit?.length===5;
-  body.querySelector(".pblRead").innerHTML=`<p>${f.direct?"IFS":"Đầu vào phối hợp · Chưa kiểm chứng"}</p>
-  <div style="overflow:auto"><table style="width:100%;position:static;min-width:0"><thead><tr><th>Hiện tượng</th><th>Điểm</th>${a?"<th>Số ca / mẫu</th><th>Bỏ sót</th><th>Báo giả</th>":""}</tr></thead>
-  <tbody>${names.map((s,i)=>{const b=a?audit[i]:[];
-  return "<tr><td>"+s+"</td><td>"+fmt(f.prob[i],2)+"</td>"+(a?"<td>"+fmt(b[1])+"/"+fmt(b[0])+"</td><td>"+fmt(b[2])+" → "+fmt(b[3])+"</td><td>"+fmt(b[4])+" → "+fmt(b[5])+"</td>":"")+"</tr>"}).join("")}</tbody></table></div>
-  ${a?"<p>Đối chiếu METAR 06/10–11/12/2026, gộp hạn 12–72h. Số lượt nền → thử nghiệm theo ngưỡng đã chọn. Nền lần lượt là IFS đã chỉnh mù, ước tính theo chênh nhiệt và mưa IFS ≥0,1 mm/giờ. Không so trực tiếp với toàn bộ bảng chính.</p>":""}`;
- };
- sel.onchange();
+ return "<p><b>Đối chiếu METAR 06/10–11/12/2026 · 12–72 giờ</b><br>Nền → thử nghiệm. Nền dùng IFS đã chỉnh mù, chân mây theo chênh nhiệt và mưa IFS ≥0,1 mm/giờ.</p>"+f.audit.map((a,i)=>"<p>"+names[i]+" · "+fmt(a[1])+"/"+fmt(a[0])+" ca · Bỏ sót "+fmt(a[2])+" → "+fmt(a[3])+" · Báo giả "+fmt(a[4])+" → "+fmt(a[5])+"</p>").join("");
 }
 function updateJumps(){
- renderPbl();
- renderMist();
  $("txTrial").hidden=section!=="hourly"||data?.code!=="VVTX";
  for(const button of nav.children){
   const id=button.dataset.target, active=id===section;
@@ -351,6 +318,7 @@ function refresh(keep=false){
  renderTable(keep);showReading();if(section==="charts")renderChart();compare();
  const counts=key=>{const c=new Map;for(const r of view)c.set(r[key],1+(c.get(r[key])||0));return [...c].map(([k,v])=>esc(k)+" ("+v+" giờ)").join(" · ")};
  $("sources").innerHTML=`<p>Nhiệt độ · ${counts("temp_source")}</p><p>Gió · ${counts("wind_source")}</p><p>Tầm nhìn · ${counts("vis_source")}</p>
+ <p>Điểm thử nghiệm 0–100 cho hạn 12–72 giờ. Điểm cao hơn biểu thị nguy cơ lớn hơn cho cùng hiện tượng. Điểm chưa được xác nhận là xác suất và chưa dùng để thay số đo dự báo hay quyết định bay.</p>${checks()}
  <p>IFS (ECMWF), ICON và GFS được ghép theo từng giờ có dữ liệu. MOS hiệu chỉnh IFS theo METAR lịch sử tại sân bay. Nhiệt độ, điểm sương và tốc độ gió dùng trung vị các nguồn có số liệu. Tầm nhìn ưu tiên IFS, sau đó ICON, GFS và Best Match nếu có giá trị hợp lệ. Chân mây là ước tính, không đồng nghĩa với trần mây.</p>
  <p>Chọn Hôm nay hoặc một ngày cụ thể để xem từ 00h đến 23h. Hình thế phân tích theo khung 6 giờ. Hiệu chỉnh tầm nhìn theo hoàn lưu, mùa và địa hình đang thử nghiệm, chưa kiểm định độc lập.</p>
  <p>Dự báo đã lưu được ghi trước hoặc đúng giờ đích. Mô hình giờ đã qua là dữ liệu truy xuất sau giờ đích. Cả hai đều không phải quan trắc. ${data.historyError?"Không đọc được lịch sử.":""}</p>`;
@@ -364,6 +332,8 @@ function trend(r,k){
 }
 function cards(r){
  const card=(label,val,desc,key,chart=({v:0,b:1,w:2,t:4})[key])=>{
+  const extra=({v:0,b:1})[key]??(chart===3?2:null);
+  if(extra!==null&&score(r,extra))desc+="<br>"+esc(score(r,extra))+" (thử)";
   const contents=`<span class="metric">${label}</span><b>${val}${key?trend(r,key):""}</b><small>${desc}</small>`;
   return chart===undefined?`<div class="card">${contents}</div>`:`<button class="card" data-chart="${chart}" title="Xem biểu đồ" aria-description="Mở biểu đồ theo giờ">${contents}</button>`;
  };
@@ -384,6 +354,14 @@ function detail(r){
  ["Nguồn tầm nhìn",r.vis_source==="IFS + METAR"?"IFS + METAR lịch sử":r.vis_source],["Nhiệt / gió",r.temp_source+" / "+r.wind_source]];
  if(r.siteVisSource)fields.push(["Tầm nhìn gốc",r.siteVisOriginal],["Quan trắc dùng hiệu chỉnh",full(r.siteVisSource)]);
  const m=r.mos_values||{}, fog=m.fog_context||{};
+ if(score(r,0)){
+  const p=m.pbl.prob;
+  fields.splice(3,0,["Điểm thử · Tầm nhìn <500 m / <1 km / <3 km",p.slice(0,3).map(n=>n>0&&n<.1?"<0,1":fmt(n,1).replace(".",",")).join(" / ")]);
+  fields.splice(fields.findIndex(x=>x[0]==="Chân / đỉnh mây")+1,0,["Chân mây · Thử nghiệm",score(r,1)]);
+  fields.splice(fields.findIndex(x=>x[0]==="Lượng mưa")+1,0,["Mưa · Thử nghiệm",score(r,2)]);
+  fields.push(["Điểm 0–100 · Không phải %",(m.pbl.local?"Theo trạm":"Theo nhóm địa hình, chưa kiểm chứng")+(m.pbl.direct?" · IFS":" · Phối hợp chưa kiểm chứng")]);
+ }
+ if(data.mistTrial?.hits?.some(h=>h[0]===stamp(r.stamp).slice(0,2)+"h "+date(r.stamp)))fields.push(["Mù ẩm · Thử nghiệm","Có tín hiệu 1–<3 km"]);
  const adj=m.regime_visibility;
  if(adj)fields.push(["Hiệu chỉnh thử nghiệm",adj.reason+" · "+adj.season+" · "+adj.terrain],["Trước hiệu chỉnh",fmt(adj.before)+" m"]);
  if(fog.kind)fields.push(["Sương mù · nhận dạng thử nghiệm",fog.kind]);
@@ -394,7 +372,7 @@ function detail(r){
  for(const [k,l] of Object.entries({wet:"Mưa",dz:"Mưa phùn",ts:"Dông",bkn:"BKN/OVC",base:"Chân mây",ceiling:"Trần BKN/OVC"})){
   if(ok(m[k]))fields.push(["MOS thử nghiệm · "+l,["base","ceiling"].includes(k)?fmt(cloud(m[k]))+" "+cu():fmt(m[k]*100,1)+"%"]);
  }
- return '<div class="detail">'+fields.map(([l,v])=>`<div><small>${l}</small><b>${esc(v)}</b></div>`).join("")+"</div>";
+ return '<div class="detail">'+fields.map(([l,v])=>`<div><small>${esc(l)}</small><b>${esc(v)}</b></div>`).join("")+"</div>";
 }
 // Only capture after a drag starts. Ordinary clicks still toggle native details.
 function bindTable(box){
