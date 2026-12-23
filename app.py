@@ -80,6 +80,11 @@ if code in sites:
     payload["code"] = code
     try:
         rows,stamp,msg = resolve(store.station_key(code,site), now, fetch)
+        try:
+            from humid_mist import mist_hours
+            payload["mistTrial"] = mist_hours(rows, (rows[0].mos_values or {}).get("model_cycles", {}), now)
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError):
+            logging.warning("Thiếu dữ liệu thử nghiệm mù ẩm %s", code)
         updated=stamp.strftime("%H:%M %d/%m")
         cycles=(getattr(rows[0], "mos_values", None) or {}).get("model_cycles", {})
         if isinstance(cycles, dict) and cycles:

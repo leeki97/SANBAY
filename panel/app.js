@@ -23,7 +23,21 @@ function selectTabs(id,names,active,cb){
 }
 const page=$("page"),nav=$("jumps");
 let section="hourly";
+function renderMist(){
+ const box=$("mistTrial");
+ if(!box)return;
+ box.hidden=section!=="hourly"||!data;
+ const m=data?.mistTrial;
+ const body=$("mistBody");
+ if(!m?.count){body.textContent="Chưa có đủ giờ dự báo hoặc thiếu phiên IFS.";return}
+ const lines=m.hits.map(([when,lead,v])=>`<div><b>${esc(when)} · +${esc(lead)}h</b> · Nền ${fmt(v/1000,2)} km → 1–&lt;3 km</div>`);
+ body.innerHTML=`<p>${esc(data.code)} · IFS ${esc(m.run)} giờ VN · ${m.count} mốc còn lại trong hạn 12–72h</p>
+ ${lines.join("")||"<p>Chưa ghi nhận tín hiệu bổ sung.</p>"}
+ <p>Chỉ xét hai giờ liên tiếp có nền 3–5,5 km, T − Td 0,6–2,5°C, gió ≤2,5 m/s, mây thấp ≥60%, mây tổng ≥80% và mưa ≤0,3 mm/giờ.</p>
+ <small>Còn báo giả. Chỉ tham khảo, giữ nguyên bảng chính và mọi dự báo dưới 3 km. Không dùng để quyết định khai thác bay.</small>`;
+}
 function updateJumps(){
+ renderMist();
  $("txTrial").hidden=section!=="hourly"||data?.code!=="VVTX";
  for(const button of nav.children){
   const id=button.dataset.target, active=id===section;
