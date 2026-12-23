@@ -13,7 +13,7 @@ from forecast_engine.shared_ifs import decode as decode_grid, box, cell_profile
 from forecast_engine.nowcast import visibility_3h
 from model_fields import POINTS
 import site_bias
-import pbl_trial
+import pbl_main
 
 FORMULA_VERSION = "vis-3model-mist2"
 SITES = {site["code"]: site for site in AIRPORT_DATABASE.values()}
@@ -55,14 +55,14 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
             profiles = config[0]["parameters"]
     except Exception as exc:
         print("Dùng dự báo nền, thiếu hệ số trạm:",type(exc).__name__,flush=True)
-    trials = {}
+    calibrations = {}
     try:
         item = configured_store("sanbay_calibration").request("GET", params={
-            "select":"parameters","id":"eq."+pbl_trial.VERSION,"limit":1}).json()
+            "select":"parameters","id":"eq."+pbl_main.VERSION,"limit":1}).json()
         if item and isinstance(item[0]["parameters"],dict):
-            trials = item[0]["parameters"]
+            calibrations = item[0]["parameters"]
     except Exception as exc:
-        print("Thiếu cấu hình thử nghiệm",type(exc).__name__,flush=True)
+        print("Thiếu hệ số PBL",type(exc).__name__,flush=True)
     grids = {}
     available = {}
     for code in codes:
@@ -79,8 +79,8 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
                     GRID, metadata="cycle", cycle=source_cycle))
             use_grid = code != "IFS25" and available[source_cycle]
             version = FORMULA_VERSION + ("-ifs" if use_grid else "")
-            if code in trials:
-                version += "-" + pbl_trial.VERSION
+            if code in calibrations:
+                version += "-" + pbl_main.VERSION
             params = profiles.get(code)
             if code in SITES and isinstance(params,dict) and params:
                 version += "-" + site_bias.VERSION
@@ -107,12 +107,12 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
             data = calculate(inputs, code, grids.get(input_cycle) if use_grid else None)
             if params:
                 site_bias.apply(data, inputs, params, parse_local_dt)
-            if code in trials:
+            if code in calibrations:
                 try:
-                    pbl_trial.apply(data, inputs, trials[code], parse_local_dt)
-                    print(code,"PBL",sum("pbl" in (r.get("mos_values") or {}) for r in data))
+                    pbl_main.apply(data, inputs, calibrations[code], parse_local_dt)
+                    print(code,"PBL",sum("pbl_main" in (r.get("mos_values") or {}) for r in data))
                 except Exception as exc:
-                    print(code,"Bỏ qua thử nghiệm",type(exc).__name__)
+                    print(code,"Bỏ qua PBL",type(exc).__name__)
             # Lượt tính lại lịch sử giữ giờ thu ban đầu và không đẩy bản cũ
             # lên trước bản mới trong truy vấn của web.
             reference = stamp if cycle is not None else datetime.now(TZ)
