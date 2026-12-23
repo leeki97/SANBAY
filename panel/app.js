@@ -36,7 +36,38 @@ function renderMist(){
  <p>Chỉ xét hai giờ liên tiếp có nền 3–5,5 km, T − Td 0,6–2,5°C, gió ≤2,5 m/s, mây thấp ≥60%, mây tổng ≥80% và mưa ≤0,3 mm/giờ.</p>
  <small>Còn báo giả. Chỉ tham khảo, giữ nguyên bảng chính và mọi dự báo dưới 3 km. Không dùng để quyết định khai thác bay.</small>`;
 }
+function renderPbl(){
+ const box=$("pblTrial"),body=$("pblBody");
+ if(!box)return;
+ box.hidden=section!=="hourly"||!data;
+ if(box.hidden)return;
+ const list=rows.filter(r=>r.mos_values?.pbl && diff(r.stamp,current)>=0);
+ if(!list.length){body.textContent="Chưa có dữ liệu thử nghiệm trong hạn 12–72 giờ.";return}
+ const first=list[0].mos_values.pbl;
+ const names=["Dưới 500 m","Dưới 1 km","Dưới 3 km","Chân mây dưới 1.000 ft","Mưa / phùn"];
+ const audit=first.audit;
+ const info=first.local?"Đã khớp mô hình theo trạm":"Dùng chung theo nhóm địa hình · Chưa kiểm chứng tại trạm";
+ const options=list.map((r,i)=>`<option value="${i}">${esc(full(r.stamp))} (+${r.mos_values.pbl.lead}h)</option>`).join("");
+ const old=body.querySelector("select")?.selectedOptions[0]?.text;
+ body.innerHTML=`<p>${esc(data.code)} · ${info}</p>
+ <label>Giờ Việt Nam <select>${options}</select></label>
+ <div class="pblRead"></div>
+ <small>Điểm mô hình từ 0 đến 100, chưa xác nhận độ tin cậy xác suất. Chân mây xét lớp thấp nhất khi có báo độ cao. Không thay dự báo chính hoặc dùng để quyết định bay.</small>`;
+ const sel=body.querySelector("select");
+ if(old)sel.selectedIndex=Math.max(0,[...sel.options].findIndex(o=>o.text===old));
+ sel.onchange=()=>{
+  const f=list[sel.selectedIndex].mos_values.pbl;
+  const a=f.direct && first.local && audit?.length===5;
+  body.querySelector(".pblRead").innerHTML=`<p>${f.direct?"IFS":"Đầu vào phối hợp · Chưa kiểm chứng"}</p>
+  <div style="overflow:auto"><table style="width:100%;position:static;min-width:0"><thead><tr><th>Hiện tượng</th><th>Điểm</th>${a?"<th>Số ca / mẫu</th><th>Bỏ sót</th><th>Báo giả</th>":""}</tr></thead>
+  <tbody>${names.map((s,i)=>{const b=a?audit[i]:[];
+  return "<tr><td>"+s+"</td><td>"+fmt(f.prob[i],2)+"</td>"+(a?"<td>"+fmt(b[1])+"/"+fmt(b[0])+"</td><td>"+fmt(b[2])+" → "+fmt(b[3])+"</td><td>"+fmt(b[4])+" → "+fmt(b[5])+"</td>":"")+"</tr>"}).join("")}</tbody></table></div>
+  ${a?"<p>Đối chiếu METAR 06/10–11/12/2026, gộp hạn 12–72h. Số lượt nền → thử nghiệm theo ngưỡng đã chọn. Nền lần lượt là IFS đã chỉnh mù, ước tính theo chênh nhiệt và mưa IFS ≥0,1 mm/giờ. Không so trực tiếp với toàn bộ bảng chính.</p>":""}`;
+ };
+ sel.onchange();
+}
 function updateJumps(){
+ renderPbl();
  renderMist();
  $("txTrial").hidden=section!=="hourly"||data?.code!=="VVTX";
  for(const button of nav.children){
