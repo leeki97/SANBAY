@@ -12,6 +12,7 @@ from forecast_engine.meteorology import calculate_airport_forecasts, parse_local
 from forecast_engine.shared_ifs import decode as decode_grid, box, cell_profile
 from forecast_engine.nowcast import visibility_3h
 from model_fields import POINTS
+import site_bias
 
 FORMULA_VERSION = "vis-3model-mist2"
 SITES = {site["code"]: site for site in AIRPORT_DATABASE.values()}
@@ -45,6 +46,14 @@ def has_coverage(data, code, when):
 def publish(raw, products, codes, cycle=None, force=False, require_input=False):
     failed = False
     skipped = written = 0
+    profiles = {}
+    try:
+        config = configured_store("sanbay_calibration").request("GET", params={
+            "select":"parameters","id":"eq."+site_bias.VERSION,"limit":1}).json()
+        if config and isinstance(config[0]["parameters"],dict):
+            profiles = config[0]["parameters"]
+    except Exception as exc:
+        print("Dùng dự báo nền, thiếu hệ số trạm:",type(exc).__name__,flush=True)
     grids = {}
     available = {}
     for code in codes:
@@ -61,6 +70,11 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
                     GRID, metadata="cycle", cycle=source_cycle))
             use_grid = code != "IFS25" and available[source_cycle]
             version = FORMULA_VERSION + ("-ifs" if use_grid else "")
+            params = profiles.get(code)
+            if code in SITES and isinstance(params,dict) and params:
+                version += "-" + site_bias.VERSION
+            else:
+                params = None
             if not force and products.published(name, stamp, version):
                 skipped += 1
                 continue
@@ -80,6 +94,8 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
                     raise ValueError("Không có lưới đúng phiên")
                 grids[input_cycle] = decode_grid(grid[0])
             data = calculate(inputs, code, grids.get(input_cycle) if use_grid else None)
+            if params:
+                site_bias.apply(data, inputs, params, parse_local_dt)
             # Lượt tính lại lịch sử giữ giờ thu ban đầu và không đẩy bản cũ
             # lên trước bản mới trong truy vấn của web.
             reference = stamp if cycle is not None else datetime.now(TZ)
