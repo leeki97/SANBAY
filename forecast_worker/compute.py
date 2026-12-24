@@ -54,12 +54,12 @@ def has_coverage(data, code, when):
 def publish(raw, products, codes, cycle=None, force=False, require_input=False):
     failed = False
     skipped = written = 0
-    profiles = {}
+    station_profiles = {}
     try:
         config = configured_store("sanbay_calibration").request("GET", params={
             "select":"parameters","id":"eq."+site_bias.VERSION,"limit":1}).json()
         if config and isinstance(config[0]["parameters"],dict):
-            profiles = config[0]["parameters"]
+            station_profiles = config[0]["parameters"]
     except Exception as exc:
         print("Dùng dự báo nền, thiếu hệ số trạm:",type(exc).__name__,flush=True)
     calibrations = {}
@@ -88,7 +88,7 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
             version = FORMULA_VERSION + ("-ifs" if use_grid else "")
             if code in calibrations:
                 version += "-" + pbl_main.VERSION
-            params = profiles.get(code)
+            params = station_profiles.get(code)
             if code in SITES and isinstance(params,dict) and params:
                 version += "-" + site_bias.VERSION
             else:
@@ -128,8 +128,8 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
             if code in SITES and (params or code in calibrations or (code in HISTORICAL and cycle is None)):
                 site=SITES[code]
                 corners=box(site["lat"],site["lon"])
-                profiles={t:cell_profile(frame,corners,(site["lat"],site["lon"])) for t,frame in (grids.get(input_cycle) or {}).items()} if use_grid else {}
-                refresh_product(data,inputs,site,profiles,parse_local_dt)
+                grid_profiles={t:cell_profile(frame,corners,(site["lat"],site["lon"])) for t,frame in (grids.get(input_cycle) or {}).items()} if use_grid else {}
+                refresh_product(data,inputs,site,grid_profiles,parse_local_dt)
             # Lượt tính lại lịch sử giữ giờ thu ban đầu và không đẩy bản cũ
             # lên trước bản mới trong truy vấn của web.
             reference = stamp if cycle is not None else datetime.now(TZ)
