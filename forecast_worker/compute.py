@@ -17,6 +17,7 @@ import site_bias
 import pbl_main
 import vvtx_history
 import vvth_history
+import terrain_physics
 
 HISTORICAL = {"VVTX": vvtx_history, "VVTH": vvth_history}
 
@@ -95,6 +96,8 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
                 params = None
             if code in HISTORICAL and cycle is None:
                 version += "-" + HISTORICAL[code].VERSION
+            if code in terrain_physics.PROFILES and cycle is None:
+                version += "-" + terrain_physics.VERSION
             if not force and products.published(name, stamp, version):
                 skipped += 1
                 continue
@@ -125,11 +128,15 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
             if code in HISTORICAL and cycle is None:
                 changed = HISTORICAL[code].apply(data, code, stamp, parse_local_dt, publication=datetime.now(TZ))
                 print(code, "MOS lịch sử thay đổi tầm nhìn", changed, flush=True)
-            if code in SITES and (params or code in calibrations or (code in HISTORICAL and cycle is None)):
+            if code in SITES and (params or code in calibrations or (code in HISTORICAL and cycle is None) or (code in terrain_physics.PROFILES and cycle is None)):
                 site=SITES[code]
                 corners=box(site["lat"],site["lon"])
                 grid_profiles={t:cell_profile(frame,corners,(site["lat"],site["lon"])) for t,frame in (grids.get(input_cycle) or {}).items()} if use_grid else {}
                 refresh_product(data,inputs,site,grid_profiles,parse_local_dt)
+                if code in terrain_physics.PROFILES and cycle is None:
+                    changed = terrain_physics.apply(data,code,site,stamp,parse_local_dt,publication=datetime.now(TZ))
+                    print(code,"Địa hình thay đổi tầm nhìn",changed,flush=True)
+                    refresh_product(data,inputs,site,grid_profiles,parse_local_dt)
             # Lượt tính lại lịch sử giữ giờ thu ban đầu và không đẩy bản cũ
             # lên trước bản mới trong truy vấn của web.
             reference = stamp if cycle is not None else datetime.now(TZ)
