@@ -23,7 +23,7 @@ header[data-testid=stHeader], [data-testid=stToolbar], [data-testid=stStatusWidg
 [data-testid=stVerticalBlock]{gap:0!important}
 iframe[title*="sanbay_panel"]{display:block;height:100vh!important;height:100dvh!important;width:100%!important;border:0}
 </style>""",unsafe_allow_html=True)
-panel = components.declare_component("sanbay_panel_historical_v8",path=str(Path(__file__).parent/"panel"))
+panel = components.declare_component("sanbay_panel_terrain_v9",path=str(Path(__file__).parent/"panel"))
 sites = {v["code"]: dict(v, name=k.removeprefix("Sân bay ").split(" (")[0])
          for k,v in AIRPORT_DATABASE.items()}
 now = datetime.now(ZoneInfo(TIMEZONE))
