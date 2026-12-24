@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 from . import mos
-from . import fog_context, regime_visibility
+from . import fog_context, regime_visibility, quality_control
 
 from airports import (
     AIRPORT_DATABASE,
@@ -1581,6 +1581,7 @@ def process_forecast_models(
     airport_cfg: Dict[str, Any] | None = None,
     vvtx_hours: dict | None = None,
     low_hours: dict | None = None,
+    context_quality: dict | None = None,
 ) -> List[HourlyForecast]:
     cfg = airport_cfg or {"terrain": "delta", "fog_bias_km": 0.0, "wind_cap_kmh": 6.0, "lat": 20.0}
     terrain = cfg.get("terrain", "delta")
@@ -1590,13 +1591,17 @@ def process_forecast_models(
     if wind_unit is not None:
         for fc in forecasts:
             fc.wind_unit = wind_unit
-    trends = [_fog_trend_strength(forecasts[max(0, i - 2):i + 1], terrain)
-              for i in range(len(forecasts))]
+    def context_ok(row):
+        return context_quality is None or context_quality.get(row.forecast_time, False)
+    def trend_for(i):
+        rows = forecasts[max(0, i-2):i+1]
+        return _fog_trend_strength(rows, terrain) if all(context_ok(r) for r in rows) else 0.0
+    trends = [trend_for(i) for i in range(len(forecasts))]
     # Đọc các mốc nền trước khi lọc mưa và hiệu chỉnh gió.
     wet_hours = set()
     if cfg.get("code") == "VVTX":
         for row in forecasts:
-            if (row.visibility_raw is not None and 0 <= row.visibility_raw <= 2000
+            if (context_ok(row) and row.visibility_raw is not None and 0 <= row.visibility_raw <= 2000
                     and row.weather_code in (51, 53, 55, 56, 57, 61)
                     and row.relative_humidity_2m >= 90
                     and dewpoint_spread(row.temperature_2m, row.dew_point_2m) <= 1.6
@@ -1604,7 +1609,8 @@ def process_forecast_models(
                     and _wind_in_kmh(row.wind_speed_10m, row.wind_unit) <= 10):
                 wet_hours.add(parse_local_dt(row.forecast_time))
     for fc, trend in zip(forecasts, trends):
-        calibrate_visibility_and_wind(fc, cfg, wind_unit, fog_trend=trend)
+        if context_ok(fc):
+            calibrate_visibility_and_wind(fc, cfg, wind_unit, fog_trend=trend)
         fc.station_calibrated = False
         if cfg.get("code") in _LOCAL_VIS_CODES:
             fc.visibility_station = cfg["code"]
@@ -2194,7 +2200,7 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh", 
     hours, corrections = {}, {}
     if inputs.get("ifs") is not None:
         hours, corrections = _ifs_bundle(
-            inputs["ifs"], airport_code, inputs["ifs_extended"],
+            inputs["ifs"], airport_code, inputs.get("ifs_extended", False),
         )
     raw_data = inputs["best_match"]
     sources = {}
@@ -2226,6 +2232,7 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh", 
             for dt, item in fog_context.low_visibility(data, label, parse_local_dt, by_time).items():
                 if dt not in low_hours or item[0] < low_hours[dt][0]:
                     low_hours[dt] = item
+    raw_data, quality = quality_control.prepare(raw_data)
     parsed = parse_forecasts(raw_data)
     for fc in parsed:
         if fc.forecast_time in sources:
@@ -2246,7 +2253,7 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh", 
         fc.temperature_2m = result["t"]
         fc.dew_point_2m = result["td"]
         fc.relative_humidity_2m = result["rh"]
-        fc.wind_speed_10m = result["wind"]
+        fc.wind_speed_10m = _wind_from_kmh(result["wind"], fc.wind_unit)
         fc.wind_gusts_10m = max(fc.wind_speed_10m,fc.wind_gusts_10m)
         fc.wind_direction_10m = result["deg"]
     for fc in parsed:
@@ -2254,19 +2261,27 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh", 
         if (0 <= fc.visibility_raw < 200 and
                 (dt not in low_hours or fc.visibility_raw < low_hours[dt][0])):
             low_hours[dt] = (fc.visibility_raw, fc.vis_source)
+    for fc, q in zip(parsed, quality, strict=True):
+        quality_control.from_mos(q, fc)
+    context = {fc.forecast_time: quality_control.available(q, quality_control.SURFACE)
+               for fc, q in zip(parsed, quality, strict=True)}
     processed = process_forecast_models(parsed, airport_cfg=airport_cfg, vvtx_hours=hours,
-                                        low_hours=low_hours)
+                                        low_hours=low_hours, context_quality=context)
     for fc in processed:
         if not math.isfinite(fc.visibility_raw):
             fc.visibility_raw = None
         if not math.isfinite(fc.visibility_m):
             fc.visibility_m = None
             fc.vis_source = "Thiếu dữ liệu"
-    regime_visibility.adjust(processed, airport_code, airport_cfg, ground, profiles or {}, parse_local_dt)
-    _apply_mist(processed, inputs, airport_code)
-    fog_context.annotate(processed, ground, parse_local_dt, _fog_or_mist_code, lat)
+    for block in quality_control.contiguous(processed, context, parse_local_dt):
+        regime_visibility.adjust(block, airport_code, airport_cfg, ground, profiles or {}, parse_local_dt)
+        _apply_mist(block, inputs, airport_code)
+        fog_context.annotate(block, ground, parse_local_dt, _fog_or_mist_code, lat)
     fetched_at = str(raw_data.get("_fetched_at", ""))
-    return [convert_forecast_wind(fc, api_wind_unit) for fc in processed], fetched_at
+    ifs_values = quality_control.same_hour_ifs(inputs.get("ifs"))
+    return [quality_control.finalise(convert_forecast_wind(fc, api_wind_unit), q,
+                                    ifs_values.get(fc.forecast_time))
+            for fc, q in zip(processed, quality, strict=True)], fetched_at
 
 
 # Hồi quy logistic L2 (C=0.25), METAR và IFS 00Z từ tháng 1–9/2026,
@@ -2424,3 +2439,4 @@ def _dense_mist(rows, code, points, codes):
             row.vis_source += " · mù dày (thử nghiệm)"
             row.mos_values = dict(row.mos_values or {}, dense_mist={
                 "before":v, "after":result, "reason":reason})
+

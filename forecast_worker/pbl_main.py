@@ -43,6 +43,9 @@ def apply(data,inputs,profile,parse):
     idx={s:i for i,s in enumerate(h.get('time',[]))}
     exact=src.get('utc_offset_seconds')==25200 and [units.get(k) for k in KEYS]==UNITS
     for r in data:
+        qc=(r.get('mos_values') or {}).get('quality_control') or {}
+        if qc and (qc.get('direct_visibility_only') or qc.get('cloud')!='estimated' or not qc.get('probability_ok')):
+            continue
         dt=parse(r['forecast_time'])
         lead=(dt-start).total_seconds()/3600
         if not 12<=lead<=72:
@@ -106,3 +109,4 @@ def adjust(old,top,ts,p,profile,direct):
     if (r>=50)!=(nr>=50):
         nr=r
     return [nv,nb,nr]
+

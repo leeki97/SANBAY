@@ -640,9 +640,10 @@ function timeBlocks(rs){
 }
 function dayCoverage(d,rs){
  const times=new Set(rs.map(r=>r.stamp));
+ const incomplete=rs.filter(r=>r.mos_values?.quality_control?.missing?.length).length;
  const missing=Array.from({length:24},(_,i)=>String(i).padStart(2,"0"))
   .filter(h=>!times.has(d+"T"+h+":00"));
- return date(d)+" · 00h–23h"+(missing.length?" · Thiếu "+missing.join("h, ")+"h":" · Đủ 24 giờ");
+ return date(d)+" · 00h–23h"+(missing.length?" · Thiếu "+missing.join("h, ")+"h":" · Đủ 24 mốc giờ")+(incomplete?" · "+incomplete+" giờ thiếu biến":"");
 }
 function synImpact(rs){
  const groups=[];
@@ -821,5 +822,6 @@ function briefReason(q){
  if(gap&&q.ns>=1&&["Nam","Tây Nam"].includes(q.f.dir))return gap+"Gió "+q.f.dir+" ở 850 hPa chưa ủng hộ nhận định không khí lạnh tràn xuống.";
  return (gap||(q.f.dir?"Gió trung bình ở 850 hPa "+q.f.text+". ":""))+"Chưa thấy hệ thống chi phối đủ lâu trong kỳ.";
 }
+
 
 

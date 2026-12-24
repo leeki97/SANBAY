@@ -17,11 +17,19 @@ def merge_local(base, extra):
     out = {k: list(v) for k, v in base["hourly"].items()}
     n = len(out["time"])
     sources = {}
+    base_units = dict(base.get("hourly_units") or {})
+
+    def column(key, unit):
+        if base_units.get(key) != unit:
+            out[key] = [None] * n
+        elif len(out.get(key, [])) != n:
+            out[key] = (out.get(key, []) + [None] * n)[:n]
+        base_units[key] = unit
 
     def read(field, model, i, unit, low, high):
         key = field + "_" + model
         series = h.get(key) or ()
-        if i >= len(series) or not isinstance(series[i], (int, float)):
+        if i >= len(series) or type(series[i]) not in (int, float):
             return None
         value = series[i]
         if unit == "km/h" and units.get(key) == "m/s":
@@ -38,7 +46,7 @@ def merge_local(base, extra):
         for model, label in MODELS.items():
             t = read("temperature_2m", model, i, "°C", -90, 65)
             td = read("dew_point_2m", model, i, "°C", -100, 65)
-            if t is not None and td is not None:
+            if t is not None and td is not None and td <= t + .5:
                 temps[label] = (t, min(t, td))
             speed = read("wind_speed_10m", model, i, "km/h", 0, 500)
             angle = read("wind_direction_10m", model, i, "°", 0, 360)
@@ -49,22 +57,30 @@ def merge_local(base, extra):
                 vis[label] = distance
 
         if temps:
+            for key, unit in (("temperature_2m","°C"), ("dew_point_2m","°C"), ("relative_humidity_2m","%")):
+                column(key, unit)
             t, td = map(median, zip(*temps.values()))
             out["temperature_2m"][j] = t
             out["dew_point_2m"][j] = td
             out["relative_humidity_2m"][j] = humidity(t, td)
         if winds:
+            for key, unit in (("wind_speed_10m","km/h"), ("wind_direction_10m","°")):
+                column(key, unit)
             speed = median(v for v, _ in winds.values())
             x = sum(v * math.cos(a) for v, a in winds.values())
             y = sum(v * math.sin(a) for v, a in winds.values())
             out["wind_speed_10m"][j] = speed
             if math.hypot(x, y) > 1e-6:
                 out["wind_direction_10m"][j] = math.degrees(math.atan2(y, x)) % 360
-            gust = out.setdefault("wind_gusts_10m", [None] * n)
-            gust[j] = max(speed, gust[j] or 0)
+            # Gust is a separate model field; do not derive it from sustained wind.
+            gust = out.get("wind_gusts_10m", [])
+            if base_units.get("wind_gusts_10m") == "km/h" and j < len(gust) and type(gust[j]) in (int, float) and math.isfinite(gust[j]):
+                gust[j] = max(speed, gust[j])
         # Không lấy trung bình tầm nhìn vì có thể xóa tín hiệu sương mù.
         source = next(iter(vis), "Best Match")
         if vis:
-            out.setdefault("visibility", [None] * n)[j] = vis[source]
+            column("visibility", "m")
+            out["visibility"][j] = vis[source]
         sources[stamp] = ("+".join(temps) or "Best Match", "+".join(winds) or "Best Match", source)
-    return dict(base, hourly=out), sources
+    return dict(base, hourly=out, hourly_units=base_units), sources
+

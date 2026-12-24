@@ -8,7 +8,7 @@ let pending="",data,rows=[],view=[],current,range=24,type=0,day="",timer,archive
 const stamp=s=>s.slice(11,16),date=s=>s.slice(8,10)+"/"+s.slice(5,7),full=s=>stamp(s)+" · "+date(s);
 const diff=(a,b)=>(Date.parse(a+"Z")-Date.parse(b+"Z"))/3600000;
 const ok=Number.isFinite,fmt=(v,d=0)=>ok(v)?v.toFixed(d):"—";
-const wind=v=>$("wind").value==="m/s"?v/3.6:v,wu=()=>$("wind").value,cu=()=>$("cloud").value;
+const wind=v=>!ok(v)?null:$("wind").value==="m/s"?v/3.6:v,wu=()=>$("wind").value,cu=()=>$("cloud").value;
 const cloud=v=>ok(v)&&v>=0?v*(cu()==="m"?.3048:1):null,spd=v=>fmt(v,wu()==="m/s"?1:0);
 const band=v=>!ok(v)?-1:v<500?0:v<1000?1:v<3000?2:v<5000?3:v<10000?4:5;
 const badge=r=>'<span class="badge v'+band(r.v)+'">'+vis(r)+'</span>';
@@ -263,6 +263,7 @@ function showSiteVis(){
  const targets=rows.filter(r=>(obs.src==="METAR tự động"?r.stamp>clock:r.stamp>=current)&&diff(r.stamp,obs.s)>0&&diff(r.stamp,obs.s)<=10);
  let body="";
  for(const r of targets){
+  if(r.mos_values?.quality_control?.direct_visibility_only || !ok(r.v))continue;
   const v=localVisibility(obs.a,r.v,Math.ceil(diff(r.stamp,obs.s)),data.code,Number(r.stamp.slice(11,13)),previous,r.a,Number.isFinite(r.t)&&Number.isFinite(r.td)?r.spread:null);
   if(v===null)continue;
   if(v===r.v || (v===10000 && r.v>=10000)){
@@ -278,10 +279,10 @@ function showSiteVis(){
 
 function refresh(keep=false){
  const selected=view[index]?.stamp;
- rows=data.hours.map(f=>({...f,wx:f.mos_values?.fog_context?.kind==="Kèm mưa phùn"?"Sương mù · Mưa phùn":f.wx,v:f.visibility_m,cap:f.station_calibrated&&f.visibility_m>=10000,
+ rows=data.hours.map(f=>({...f,wx:f.mos_values?.fog_context?.kind==="Kèm mưa phùn"?"Sương mù · Mưa phùn":f.wx,v:f.visibility_m,cap:f.station_calibrated&&ok(f.visibility_m)&&f.visibility_m>=10000,
   b:cloud(f.estimated_cloud_base_ft),top:cloud(f.estimated_cloud_top_ft),w:wind(f.wind_speed_10m),g:wind(f.wind_gusts_10m),
-  dir:String(Math.round(f.wind_direction_10m)%360).padStart(3,"0")+"°",t:f.temperature_2m,td:f.dew_point_2m,
-  rh:f.relative_humidity_2m,spread:f.temperature_2m-f.dew_point_2m,ts:f.thunder_probability,p:f.pop_calibrated,a:f.amount,low:f.cloud_cover_low}));
+  dir:ok(f.wind_direction_10m)?String(Math.round(f.wind_direction_10m)%360).padStart(3,"0")+"°":"—",t:f.temperature_2m,td:f.dew_point_2m,
+  rh:f.relative_humidity_2m,spread:ok(f.temperature_2m)&&ok(f.dew_point_2m)?f.temperature_2m-f.dew_point_2m:null,ts:f.thunder_probability,p:f.pop_calibrated,a:f.amount,low:f.cloud_cover_low}));
  showSiteVis();
  const lengths=[24,48,72,120,240];
  selectTabs("ranges",["24 giờ","48 giờ","72 giờ","5 ngày","10 ngày"],day?-1:lengths.indexOf(range),i=>{range=lengths[i];day="";refresh()});
@@ -296,6 +297,8 @@ function refresh(keep=false){
  $("coverage").textContent=day||$("past").checked?
   (day?dayCoverage(day,view):pastCount+"/24 giờ đã qua"+(pastCount<24?" · Kho chưa cung cấp đủ giờ":""))+
   (pastCount?" · Giờ đã qua dùng dự báo lưu hoặc dữ liệu mô hình, không phải quan trắc.":""):"";
+ const incomplete=view.filter(r=>r.mos_values?.quality_control?.missing?.length).length;
+ if(incomplete)$("coverage").textContent+=($("coverage").textContent?" · ":"")+incomplete+"/"+view.length+" giờ có biến thiếu hoặc không hợp lệ (—)";
  $("count").textContent= (day?view.length+"/24":!$("past").checked&&view.length!==range?view.length+"/"+range:view.length)+" giờ";
  $("count").classList.toggle("partial",!day&&!$("past").checked&&view.length!==range);
  const ref=view.find(r=>r.stamp>=current)||view[0];
@@ -306,7 +309,7 @@ function refresh(keep=false){
  renderTable(keep);showReading();if(section==="charts")renderChart();compare();
  const counts=key=>{const c=new Map;for(const r of view)c.set(r[key],1+(c.get(r[key])||0));return [...c].map(([k,v])=>esc(k)+" ("+v+" giờ)").join(" · ")};
  $("sources").innerHTML=`<p>Nhiệt độ · ${counts("temp_source")}</p><p>Gió · ${counts("wind_source")}</p><p>Tầm nhìn · ${counts("vis_source")}</p>
- <p>Ở hạn 12–72 giờ tính từ phiên IFS, PBL hiệu chỉnh tầm nhìn, chân mây và xác suất mưa. Giữ dự báo nền khi thiếu dữ liệu, tầm nhìn dưới 3 km hoặc từ 10 km (riêng tầm nhìn), chân mây từ 1.000 ft trở xuống (riêng mây). Lượng mưa mm lấy từ mô hình nguồn. Hiệu chỉnh chưa được xác nhận để sử dụng cho quyết định bay.</p>
+ <p>Ở hạn 12–72 giờ tính từ phiên IFS, PBL hiệu chỉnh tầm nhìn, chân mây và xác suất mưa. Giữ dự báo nền khi thiếu dữ liệu, tầm nhìn dưới 3 km hoặc từ 10 km (riêng tầm nhìn), chân mây từ 1.000 ft trở xuống (riêng mây). Lượng mưa mm là tổng mô hình trong giờ trước mốc hiển thị; chân mây ước tính không phải trần mây BKN/OVC đo được. Hiệu chỉnh chưa được xác nhận để sử dụng cho quyết định bay.</p>
  <p>IFS (ECMWF), ICON và GFS được ghép theo từng giờ có dữ liệu. MOS hiệu chỉnh IFS theo METAR lịch sử tại sân bay. Nhiệt độ, điểm sương và tốc độ gió dùng trung vị các nguồn có số liệu. Tầm nhìn ưu tiên IFS, sau đó ICON, GFS và Best Match nếu có giá trị hợp lệ. Chân mây là ước tính, không đồng nghĩa với trần mây.</p>
  <p>Chọn Hôm nay hoặc một ngày cụ thể để xem từ 00h đến 23h. Hình thế phân tích theo khung 6 giờ. Hiệu chỉnh tầm nhìn theo hoàn lưu, mùa và địa hình đang thử nghiệm, chưa kiểm định độc lập.</p>
  <p>Dự báo đã lưu được ghi trước hoặc đúng giờ đích. Mô hình giờ đã qua là dữ liệu truy xuất sau giờ đích. Cả hai đều không phải quan trắc. ${data.historyError?"Không đọc được lịch sử.":""}</p>`;
@@ -323,7 +326,7 @@ function cards(r){
   const contents=`<span class="metric">${label}</span><b>${val}${key?trend(r,key):""}</b><small>${desc}</small>`;
   return chart===undefined?`<div class="card">${contents}</div>`:`<button class="card" data-chart="${chart}" title="Xem biểu đồ" aria-description="Mở biểu đồ theo giờ">${contents}</button>`;
  };
- return card("Tầm nhìn",badge(r),r.vis_source==="IFS + METAR"?"IFS · Hiệu chỉnh trạm":esc(r.vis_source),"v")+card("Chân mây ước tính",fmt(r.b)+" "+cu(),"Mây thấp "+fmt(r.low)+"%","b")+
+ return card("Tầm nhìn",badge(r),r.vis_source==="IFS + METAR"?"IFS · Hiệu chỉnh trạm":esc(r.vis_source),"v")+card("Chân mây ước tính",fmt(r.b)+" "+cu(),r.mos_values?.quality_control?.cloud==="clear"?"Không mây theo mô hình":r.mos_values?.quality_control?.cloud==="conflict"?"Dữ liệu mây mâu thuẫn":r.mos_values?.quality_control?.cloud==="missing"?"Thiếu dữ liệu mây":"Mây thấp "+fmt(r.low)+"%","b")+
  card("Gió 10 m · "+wu(),r.dir+" / "+spd(r.w),"Giật "+spd(r.g)+" "+wu(),"w")+
  card("Hiện tượng",esc(r.wx),esc(r.mos_values?.fog_context?.kind || ("Mây tổng "+fmt(r.cloud_cover)+"%")))+
  card("Nhiệt / điểm sương (°C)",fmt(r.t,1)+" / "+fmt(r.td,1),"RH "+fmt(r.rh)+"% · Δ "+fmt(r.spread,1)+"°C","t")+
@@ -339,7 +342,14 @@ function detail(r){
  ["Gió đứng 700 hPa (+ lên)",fmt(r.vertical_velocity_700hPa,3)+" m/s"],["CAPE",fmt(r.cape)+" J/kg"],["Áp suất bề mặt",fmt(r.surface_pressure,1)+" hPa"],
  ["Nguồn tầm nhìn",r.vis_source==="IFS + METAR"?"IFS + METAR lịch sử":r.vis_source],["Nhiệt / gió",r.temp_source+" / "+r.wind_source]];
  if(r.siteVisSource)fields.push(["Tầm nhìn gốc",r.siteVisOriginal],["Quan trắc dùng hiệu chỉnh",full(r.siteVisSource)]);
- const m=r.mos_values||{}, fog=m.fog_context||{};
+ const m=r.mos_values||{}, fog=m.fog_context||{}, qc=m.quality_control;
+ if(qc){
+  fields.push(["Kiểm soát chất lượng",qc.missing?.length?("Thiếu hoặc không hợp lệ: "+qc.missing.length+" biến"):"Đủ biến đầu vào đã kiểm tra"]);
+  if(qc.direct_visibility_only)fields.push(["Hiệu chỉnh tầm nhìn","Dùng trực tiếp hoặc chưa có dữ liệu; không hiệu chỉnh"]);
+  if(qc.cloud!=="estimated")fields.push(["Chân mây",({clear:"Không mây theo mô hình",missing:"Thiếu biến",conflict:"Dữ liệu mâu thuẫn"})[qc.cloud]]);
+  if(qc.missing?.length)fields.push(["Biến bị thiếu",qc.missing.join(", ")]);
+ }
+
  if(m.pbl_main){
   const f=m.pbl_main;
   fields.push(["Hiệu chỉnh PBL · +"+fmt(f.lead)+" giờ",(f.local?"Theo trạm":"Theo địa hình · chưa kiểm chứng")+(f.direct?" · IFS":" · Phối hợp")]);
@@ -423,7 +433,7 @@ $("csv").onclick=()=>{
  if(!view.length)return;
  const output=view.map(r=>{
   const {mos_values,...forecast}=data.hours[rows.indexOf(r)];
-  return {san_bay:data.code,...forecast,tam_nhin_hien_thi_m:r.v,gio_quan_trac_hieu_chinh:r.siteVisSource||"",...Object.fromEntries(["wet","dz","ts","bkn","base","ceiling"].map(k=>["mos_"+k,mos_values?.[k]])),["gio_"+wu()]:spd(r.w),["giat_"+wu()]:spd(r.g),["chan_may_"+cu()]:fmt(r.b),["dinh_may_"+cu()]:fmt(r.top),gioi_han_10km:r.cap};
+  return {san_bay:data.code,...forecast,qc_phien_ban:mos_values?.quality_control?.version,qc_may:mos_values?.quality_control?.cloud,qc_bien_thieu:mos_values?.quality_control?.missing?.join(";"),qc_tam_nhin_truc_tiep:mos_values?.quality_control?.direct_visibility_only,tam_nhin_hien_thi_m:r.v,gio_quan_trac_hieu_chinh:r.siteVisSource||"",...Object.fromEntries(["wet","dz","ts","bkn","base","ceiling"].map(k=>["mos_"+k,mos_values?.[k]])),["gio_"+wu()]:spd(r.w),["giat_"+wu()]:spd(r.g),["chan_may_"+cu()]:fmt(r.b),["dinh_may_"+cu()]:fmt(r.top),gioi_han_10km:r.cap};
  });
  const cols=Object.keys(output[0]);download(data.code+"_"+view[0].stamp.slice(0,10),[cols.join(","),...output.map(r=>cols.map(k=>'"'+String(r[k]??"").replaceAll('"','""')+'"').join(","))]);
 };
@@ -460,3 +470,4 @@ function compare(){
  $("comparison").innerHTML=body?"<table><tr><th>Giờ</th><th>Yếu tố</th><th>Quan trắc</th><th>Dự báo</th><th>Sai lệch</th></tr>"+body+"</table>":"Chưa có cặp dự báo và quan trắc cùng sân bay, cùng giờ.";
 }
 post("componentReady",{apiVersion:1});
+

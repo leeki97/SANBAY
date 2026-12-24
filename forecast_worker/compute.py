@@ -15,7 +15,7 @@ from model_fields import POINTS
 import site_bias
 import pbl_main
 
-FORMULA_VERSION = "vis-3model-mist2"
+FORMULA_VERSION = "vis-3model-mist2-qc1"
 SITES = {site["code"]: site for site in AIRPORT_DATABASE.values()}
 
 
@@ -41,7 +41,9 @@ def has_coverage(data, code, when):
     if code == "IFS25":
         return any(parse_local_dt(stamp) >= hour and len(frame) == len(POINTS)
                    for stamp, frame in data.items())
-    return any(parse_local_dt(row["forecast_time"]) >= hour for row in data)
+    return any(parse_local_dt(row["forecast_time"]) >= hour and
+               any(row.get(k) is not None for k in ("visibility_m", "temperature_2m", "wind_speed_10m"))
+               for row in data)
 
 
 def publish(raw, products, codes, cycle=None, force=False, require_input=False):
@@ -190,3 +192,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
