@@ -181,7 +181,7 @@ def _extract_series_with_fallback(
 
 
 def parse_local_dt(dt_text: str) -> datetime:
-    dt = datetime.fromisoformat(dt_text.replace("Z", ""))
+    dt = datetime.fromisoformat(dt_text.replace("Z", "+00:00"))
     if dt.tzinfo is None:
         return dt.replace(tzinfo=ZoneInfo(TIMEZONE))
     return dt.astimezone(ZoneInfo(TIMEZONE))

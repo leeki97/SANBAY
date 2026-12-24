@@ -14,6 +14,6 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt -r forecast_worker/requirements.txt
       - run: python -m unittest -v test_dashboard
-      - run: python -m unittest -v test_visibility test_regime test_quality test_verify_visibility
+      - run: python -m unittest -v test_visibility test_regime test_quality test_verify_visibility test_aviation_qc2
         working-directory: forecast_worker
-      - run: node --check panel/app.js && node --check panel/synoptic.js
+      - run: node --check panel/app.js && node --check panel/synoptic.js && node panel/test_qc2.js

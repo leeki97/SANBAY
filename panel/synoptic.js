@@ -762,6 +762,23 @@ function layerBrief(rs){
  '<details class="synHelp"><summary>Căn cứ nhận định</summary><p>'+esc(ground)+
  '. Các mốc IFS là trường mô hình cùng phiên, cách nhau 6 giờ. Thay đổi vị trí trên lưới thưa chưa xác nhận đường đi của tâm áp hay front. Các hình thế cần duy trì hơn nửa khung, có ít nhất hai giờ liền nhau. Chỉ ghép khi cùng xuất hiện ít nhất hai giờ liên tiếp. Gió mạnh trên cao riêng lẻ chưa đủ để kết luận có mưa.</p>'+supportPanel(q)+'</details>';
 }
+function qc2Daily(rs){
+ const days=new Map();
+ for(const r of rs){const k=r.stamp.slice(0,10);if(!days.has(k))days.set(k,[]);days.get(k).push(r)}
+ const rows=[];
+ for(const [d,list] of days){
+  const dataRows=list.filter(r=>r.mos_values?.aviation_v2);
+  if(!dataRows.length)continue;
+  const collect=test=>dataRows.filter(r=>test(r.mos_values.aviation_v2)).map(r=>stamp(r.stamp));
+  const fog=collect(q=>["radiation","advection","drizzle_stratus","highland_cloud"].includes(q.fog_signal));
+  const ceiling=collect(q=>q.ceiling?.state==="low_deck_estimate"&&ok(q.ceiling.estimated_ft)&&q.ceiling.estimated_ft<=1000);
+  const storm=collect(q=>["model_thunder","ingredients"].includes(q.precipitation?.convection));
+  const uncertain=collect(q=>ok(q.ensemble?.visibility_range_m?.[0])&&q.ensemble.visibility_range_m[1]-q.ensemble.visibility_range_m[0]>=5000);
+  const desc=(label,arr)=>label+": "+(arr.length?arr.join(", "):"chưa có tín hiệu")+"";
+  rows.push("<p><b>"+date(d)+"</b> · "+dataRows.length+"/"+list.length+" mốc có chẩn đoán<br>"+[desc("Cơ chế sương/mây thấp",fog),desc("Ứng viên trần ≤1.000 ft",ceiling),desc("Tín hiệu đối lưu",storm),desc("Tầm nhìn bất đồng ≥5 km",uncertain)].map(esc).join("<br>")+"</p>");
+ }
+ return rows.length?'<details class="synHelp"><summary>QC2 · Tín hiệu theo ngày (thử nghiệm)</summary>'+rows.join("")+'<small>Không phải bản tin TAF hay mức độ tin cậy đã hiệu chuẩn. Chưa có tín hiệu không đồng nghĩa hiện tượng sẽ không xảy ra.</small></details>':"";
+}
 function renderSynoptic(){
  const box=$("outlook"),prev=$("slot")?.value;
  const forecast=day?view:view.filter(r=>r.stamp>=current);
@@ -769,7 +786,7 @@ function renderSynoptic(){
  $("period").hidden=true;
  if(!blocks.length){box.textContent="Không có giờ dự báo trong kỳ.";return}
  box.innerHTML=(forecast.length?periodBulletin(forecast,range,!!day):"<p>Chưa có dữ liệu cho thời hạn đã chọn.</p>")+
-  '<details class="synHelp" id="sixHour"><summary>Chi tiết từng tầng theo khung giờ</summary><select aria-label="Khung giờ hình thế"  id="slot"></select><article id="layerBody"></article></details>';
+  qc2Daily(forecast)+'<details class="synHelp" id="sixHour"><summary>Chi tiết từng tầng theo khung giờ</summary><select aria-label="Khung giờ hình thế"  id="slot"></select><article id="layerBody"></article></details>';
  const slot=$("slot");
  for(const block of blocks)slot.add(new Option(date(block[0].stamp)+" · "+synRange(block),block[0].stamp));
  slot.value=blocks.find(b=>b[0].stamp===prev)?.[0].stamp||

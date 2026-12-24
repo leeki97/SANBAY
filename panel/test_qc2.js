@@ -1,0 +1,17 @@
+"use strict";
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const vm=require("node:vm");
+const source=fs.readFileSync(__dirname+"/app.js","utf8");
+const fn=source.match(/function qc2Nowcast\(baseline,observed,lead\)\{[\s\S]*?\n\}/);
+assert.ok(fn);
+const ctx=vm.createContext({ok:Number.isFinite});
+vm.runInContext(fn[0],ctx);
+const f=ctx.qc2Nowcast;
+assert.equal(f(10000,4000,1),4900);
+assert.equal(f(900,10000,1),900);
+assert.equal(f(null,1000,1),null);
+assert.ok(f(10000,400,1)<1000);
+assert.equal(f(5000,4000,4),null);
+assert.equal(f(10000,9999,1),10000);
+console.log("QC2 JS nowcast: 6 checks passed");

@@ -207,6 +207,19 @@ function localVisibility(obs,model,lead,code,hour,previous,rain,spread){
  }
  return base;
 }
+// QC2 shadow nowcast. Keep the archived baseline and present a separate comparison.
+function qc2Nowcast(baseline,observed,lead){
+ if(![1,2,3].includes(lead)||!ok(baseline)||!ok(observed)||baseline<0||observed<0)return null;
+ const base=Math.min(10000,baseline),o=observed===9999?10000:Math.min(10000,observed);
+ if(base<3000&&o>base)return base;
+ const w=[.85,.65,.45][lead-1];
+ return Math.round(o<1000?Math.pow(o+50,w)*Math.pow(base+50,1-w)-50:w*o+(1-w)*base);
+}
+const qcFog={missing:"Thiếu dữ liệu",none:"Chưa có tín hiệu bão hòa",saturation_only:"Gần bão hòa, chưa rõ cơ chế",radiation:"Lạnh bức xạ, gió yếu",advection:"Bình lưu ẩm trên bề mặt lạnh hoặc từ biển",drizzle_stratus:"Mưa phùn, mây tầng",highland_cloud:"Mây thấp cao nguyên",precipitation_or_convection:"Mưa hoặc đối lưu"};
+const qcCeiling={unknown:"Chưa đủ căn cứ",model_clear:"Mô hình báo quang mây",possible_obscuration:"Có thể che khuất bầu trời; không suy ra VV",low_deck_estimate:"Ứng viên trần mây thấp",low_deck_signal:"Có tín hiệu mây thấp, chưa xác định độ cao",uncertain_low_cover:"Độ phủ mây thấp chưa rõ",no_low_deck_signal:"Chưa có tín hiệu trần mây thấp (không loại trừ mây cao)"};
+const qcReason={missing:"Thiếu dữ liệu",single_model:"Chỉ có một nguồn",protect_low_visibility:"Bảo toàn tầm nhìn thấp",agree_lower_and_physical:"Nhiều nguồn giảm cùng tín hiệu vật lý",agree_clear_and_dry:"Nhiều nguồn quang và không khí khô",keep_baseline:"Giữ nền"};
+const qcRain={unknown:"Thiếu dữ liệu",drizzle:"Mưa phùn theo mã mô hình",rain:"Có tín hiệu mưa",dry_signal:"Chưa có tín hiệu mưa",inconsistent_drizzle_amount:"Mã mưa phùn mâu thuẫn lượng mưa"};
+const qcConv={unknown:"Thiếu dữ liệu",model_thunder:"Mô hình báo dông",ingredients:"Ẩm, bất ổn và nâng đồng thời",no_ingredients_signal:"Chưa có đồng thời các dấu hiệu"};
 let siteVisManual=null, siteVisOff=false;
 function showSiteVis(){
  let el=$("siteVis3");
@@ -264,6 +277,9 @@ function showSiteVis(){
  let body="";
  for(const r of targets){
   if(r.mos_values?.quality_control?.direct_visibility_only || !ok(r.v))continue;
+  const lead=diff(r.stamp,obs.s);
+  r.qcNowcastTrial=qc2Nowcast(r.v,obs.a,lead);
+  if(ok(r.qcNowcastTrial))r.qcNowcastObservedAt=obs.s;
   const v=localVisibility(obs.a,r.v,Math.ceil(diff(r.stamp,obs.s)),data.code,Number(r.stamp.slice(11,13)),previous,r.a,Number.isFinite(r.t)&&Number.isFinite(r.td)?r.spread:null);
   if(v===null)continue;
   if(v===r.v || (v===10000 && r.v>=10000)){
@@ -311,6 +327,7 @@ function refresh(keep=false){
  $("sources").innerHTML=`<p>Nhiệt độ · ${counts("temp_source")}</p><p>Gió · ${counts("wind_source")}</p><p>Tầm nhìn · ${counts("vis_source")}</p>
  <p>Ở hạn 12–72 giờ tính từ phiên IFS, PBL hiệu chỉnh tầm nhìn, chân mây và xác suất mưa. Giữ dự báo nền khi thiếu dữ liệu, tầm nhìn dưới 3 km hoặc từ 10 km (riêng tầm nhìn), chân mây từ 1.000 ft trở xuống (riêng mây). Lượng mưa mm là tổng mô hình trong giờ trước mốc hiển thị; chân mây ước tính không phải trần mây BKN/OVC đo được. Hiệu chỉnh chưa được xác nhận để sử dụng cho quyết định bay.</p>
  <p>IFS (ECMWF), ICON và GFS được ghép theo từng giờ có dữ liệu. MOS hiệu chỉnh IFS theo METAR lịch sử tại sân bay. Nhiệt độ, điểm sương và tốc độ gió dùng trung vị các nguồn có số liệu. Tầm nhìn ưu tiên IFS, sau đó ICON, GFS và Best Match nếu có giá trị hợp lệ. Chân mây là ước tính, không đồng nghĩa với trần mây.</p>
+ <p>QC2: tín hiệu trần mây thấp và phương án tầm nhìn đồng thuận/quan trắc 1–3h được hiển thị riêng trong Chi tiết từng giờ, chưa thay thế dự báo nền. Mức đồng thuận giữa các mô hình không phải xác suất dự báo đúng.</p>
  <p>Chọn Hôm nay hoặc một ngày cụ thể để xem từ 00h đến 23h. Hình thế phân tích theo khung 6 giờ. Hiệu chỉnh tầm nhìn theo hoàn lưu, mùa và địa hình đang thử nghiệm, chưa kiểm định độc lập.</p>
  <p>Dự báo đã lưu được ghi trước hoặc đúng giờ đích. Mô hình giờ đã qua là dữ liệu truy xuất sau giờ đích. Cả hai đều không phải quan trắc. ${data.historyError?"Không đọc được lịch sử.":""}</p>`;
 }
@@ -343,6 +360,24 @@ function detail(r){
  ["Nguồn tầm nhìn",r.vis_source==="IFS + METAR"?"IFS + METAR lịch sử":r.vis_source],["Nhiệt / gió",r.temp_source+" / "+r.wind_source]];
  if(r.siteVisSource)fields.push(["Tầm nhìn gốc",r.siteVisOriginal],["Quan trắc dùng hiệu chỉnh",full(r.siteVisSource)]);
  const m=r.mos_values||{}, fog=m.fog_context||{}, qc=m.quality_control;
+ const d=m.aviation_v2;
+ if(d){
+  const e=d.ensemble||{}, c=d.ceiling||{}, p=d.precipitation||{};
+  fields.push(["QC2 · cơ chế sương/mây",qcFog[d.fog_signal]||"—"],
+   ["Trần mây thấp · thử nghiệm",qcCeiling[c.state]||"—"],
+   ["Độ cao ứng viên trần mây AGL",ok(c.estimated_ft)?fmt(cloud(c.estimated_ft))+" "+cu():"—"],
+   ["LCL khối khí sát đất (không phải trần mây)",ok(c.parcel_lcl_ft)?fmt(cloud(c.parcel_lcl_ft))+" "+cu():"—"],
+   ["Tầm nhìn nền trước nowcast",ok(d.visibility_baseline_m)?fmt(d.visibility_baseline_m)+" m":"—"],
+   ["Tầm nhìn đồng thuận thử nghiệm",ok(d.visibility_trial_m)?fmt(d.visibility_trial_m)+" m · "+(qcReason[d.visibility_trial_reason]||""):"—"],
+   ["Tầm nhìn thành viên",Object.entries(e.visibility_members_m||{}).map(([k,v])=>k+" "+(v>=10000?"≥10 km":fmt(v)+" m")).join(" · ")||"Thiếu"],
+   ["Độ chênh nhiệt mô hình",ok(e.temp_range_c)?fmt(e.temp_range_c,1)+"°C":"—"],
+   ["Ẩm 850 hPa · nội suy lưới thưa",ok(d.regional_point?.rh850)?fmt(d.regional_point.rh850)+"%":"—"],
+   ["Gió vector · tham khảo",ok(e.wind_vector_kmh)?fmt(wind(e.wind_vector_kmh),1)+" "+wu()+" / "+(ok(e.wind_direction_deg)?fmt(e.wind_direction_deg)+"°":"—"):"—"],
+   ["Đồng thuận vector gió",ok(e.wind_coherence)?fmt(e.wind_coherence*100)+"% (không phải xác suất)":"—"],
+   ["Mưa · điều kiện đối lưu",(qcRain[p.rain]||"—")+" · "+(qcConv[p.convection]||"—")]);
+ }
+ if(ok(r.qcNowcastTrial))fields.push(["Nowcast QC2 1–3h · đối chiếu",fmt(r.qcNowcastTrial)+" m · "+full(r.qcNowcastObservedAt)]);
+
  if(qc){
   fields.push(["Kiểm soát chất lượng",qc.missing?.length?("Thiếu hoặc không hợp lệ: "+qc.missing.length+" biến"):"Đủ biến đầu vào đã kiểm tra"]);
   if(qc.direct_visibility_only)fields.push(["Hiệu chỉnh tầm nhìn","Dùng trực tiếp hoặc chưa có dữ liệu; không hiệu chỉnh"]);
@@ -433,7 +468,7 @@ $("csv").onclick=()=>{
  if(!view.length)return;
  const output=view.map(r=>{
   const {mos_values,...forecast}=data.hours[rows.indexOf(r)];
-  return {san_bay:data.code,...forecast,qc_phien_ban:mos_values?.quality_control?.version,qc_may:mos_values?.quality_control?.cloud,qc_bien_thieu:mos_values?.quality_control?.missing?.join(";"),qc_tam_nhin_truc_tiep:mos_values?.quality_control?.direct_visibility_only,tam_nhin_hien_thi_m:r.v,gio_quan_trac_hieu_chinh:r.siteVisSource||"",...Object.fromEntries(["wet","dz","ts","bkn","base","ceiling"].map(k=>["mos_"+k,mos_values?.[k]])),["gio_"+wu()]:spd(r.w),["giat_"+wu()]:spd(r.g),["chan_may_"+cu()]:fmt(r.b),["dinh_may_"+cu()]:fmt(r.top),gioi_han_10km:r.cap};
+  return {san_bay:data.code,...forecast,qc_phien_ban:mos_values?.quality_control?.version,qc_may:mos_values?.quality_control?.cloud,qc_bien_thieu:mos_values?.quality_control?.missing?.join(";"),qc_tam_nhin_truc_tiep:mos_values?.quality_control?.direct_visibility_only,qc2_tam_nhin_m:mos_values?.aviation_v2?.visibility_trial_m,qc2_co_che_suong:mos_values?.aviation_v2?.fog_signal,qc2_tran_may_ft:mos_values?.aviation_v2?.ceiling?.estimated_ft,qc2_tran_may_trang_thai:mos_values?.aviation_v2?.ceiling?.state,qc2_lcl_ft:mos_values?.aviation_v2?.ceiling?.parcel_lcl_ft,qc2_tam_nhin_thanh_vien:JSON.stringify(mos_values?.aviation_v2?.ensemble?.visibility_members_m||{}),qc2_nowcast_m:r.qcNowcastTrial,qc2_nowcast_observed_at:r.qcNowcastObservedAt,tam_nhin_hien_thi_m:r.v,gio_quan_trac_hieu_chinh:r.siteVisSource||"",...Object.fromEntries(["wet","dz","ts","bkn","base","ceiling"].map(k=>["mos_"+k,mos_values?.[k]])),["gio_"+wu()]:spd(r.w),["giat_"+wu()]:spd(r.g),["chan_may_"+cu()]:fmt(r.b),["dinh_may_"+cu()]:fmt(r.top),gioi_han_10km:r.cap};
  });
  const cols=Object.keys(output[0]);download(data.code+"_"+view[0].stamp.slice(0,10),[cols.join(","),...output.map(r=>cols.map(k=>'"'+String(r[k]??"").replaceAll('"','""')+'"').join(","))]);
 };

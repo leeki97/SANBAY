@@ -1,5 +1,5 @@
 """Chẩn đoán thực nghiệm. Giờ liền kề phải thuộc cùng chuỗi dự báo."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 from math import isfinite
 
 
@@ -9,6 +9,11 @@ def valid(x):
 
 def surface(data):
     h, units = data["hourly"], data.get("hourly_units", {})
+    if data.get("utc_offset_seconds") != 25200:
+        return {}
+    times=[datetime.fromisoformat(s.replace("Z","+00:00")) for s in h["time"]]
+    def consecutive(i,n):
+        return i+1>=n and all(times[j]-times[j-1]==timedelta(hours=1) for j in range(i+2-n,i+1))
     def value(k, i, low, high, allowed):
         a = h.get(k) or ()
         if units.get(k) not in allowed or i < 0 or i >= len(a):
@@ -20,14 +25,14 @@ def surface(data):
     for i,t in enumerate(h["time"]):
         row = {}
         for n in (3,6,12,24):
-            if i+1 < n:
+            if not consecutive(i,n):
                 continue
             vals = [value("precipitation",j,0,1000,("mm",)) for j in range(i+1-n,i+1)]
             if None not in vals:
                 row["rain"+str(n)] = round(sum(vals),3)
         def soil(j):
             return value("soil_moisture_0_to_1cm",j,0,1,("m³/m³","m3/m3"))
-        now, old = soil(i), soil(i-6)
+        now, old = soil(i), soil(i-6) if consecutive(i,7) else None
         if now is not None:
             row["soil"] = now
             if old is not None:
@@ -48,7 +53,7 @@ def wet(row):
 def low_visibility(data, source, parse, ground):
     """Thử nghiệm cho mọi trạm. Chỉ dùng mốc gốc trong cùng phản hồi."""
     h, units = data.get("hourly", {}), data.get("hourly_units", {})
-    if units.get("visibility") != "m" or data.get("utc_offset_seconds", 25200) != 25200:
+    if units.get("visibility") != "m" or data.get("utc_offset_seconds") != 25200:
         return {}
     times = h.get("time") or []
     def read(key, i, unit):
@@ -100,8 +105,7 @@ def low_visibility(data, source, parse, ground):
         t, td, speed, rain = seq[1]
         if t-td > .5:
             continue
-        codes = h.get("weather_code") or ()
-        code = codes[i] if i < len(codes) else None
+        code = read("weather_code", i, "wmo code")
         if code not in (0,1,2,3,45,48,51,53,55,56,57):
             continue
         cloud = read("cloud_cover_low", i, "%")
@@ -160,3 +164,4 @@ def annotate(rows, context, parse, fog, lat):
                     info["kind"] = "Có thể do bình lưu"
         if info:
             f.mos_values = dict(f.mos_values or {}, fog_context=info)
+

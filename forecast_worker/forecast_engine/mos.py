@@ -73,7 +73,21 @@ def applied(code, dt, h, i, units):
         return {}
     if units.get("pressure_msl")!="hPa" or units.get("wind_direction_10m")!="°":
         return {}
+    from .quality_control import SPECS, WMO_CODES, valid
     row=[h[k][i] for k in FIELDS]
+    for k,v in zip(FIELDS,row,strict=True):
+        if k=="pressure_msl":
+            lo,hi,allowed=800,1100,("hPa",)
+        else:
+            lo,hi,allowed=SPECS[k]
+        if units.get(k) not in allowed or not valid(v) or not lo<=v<=hi:
+            return {}
+        if k=="weather_code" and v not in WMO_CODES:
+            return {}
+        if k in ("wind_speed_10m","wind_gusts_10m") and units[k]=="m/s" and v>500/3.6:
+            return {}
+    if row[2]>row[1]+.5:
+        return {}
     for index in (4,8):
         u=units.get(FIELDS[index])
         if u not in ("km/h","m/s"):return {}
@@ -88,3 +102,4 @@ def applied(code, dt, h, i, units):
 
 def use_mos_visibility(code):
     return station(code) in VIS_SITES
+

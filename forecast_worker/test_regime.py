@@ -39,11 +39,12 @@ class SiteVisibility(unittest.TestCase):
 
     def test_accumulation(self):
         from forecast_engine.fog_context import surface
-        rainfall = surface(dict(hourly=dict(time=list(range(24)),precipitation=[.1]*24),
+        times=["2026-12-01T%02d:00"%h for h in range(24)]
+        rainfall = surface(dict(utc_offset_seconds=25200,hourly=dict(time=times,precipitation=[.1]*24),
                                 hourly_units=dict(precipitation="mm")))
-        self.assertEqual(rainfall[23],dict(rain3=.3,rain6=.6,rain12=1.2,rain24=2.4))
-        self.assertNotIn("rain12",rainfall[10])
-        self.assertAlmostEqual(moisture(rainfall[23]),.4)
+        self.assertEqual(rainfall[times[23]],dict(rain3=.3,rain6=.6,rain12=1.2,rain24=2.4))
+        self.assertNotIn("rain12",rainfall[times[10]])
+        self.assertAlmostEqual(moisture(rainfall[times[23]]),.4)
 
     def test_all_pipelines(self):
         for code in SITES:
@@ -117,3 +118,4 @@ class DenseMist(unittest.TestCase):
     def test_drizzle(self):
         self.assertLess(self.run_case("VVVH", 1800, drizzle=True), 500)
         self.assertGreaterEqual(self.run_case("VVKP", 1800, drizzle=True), 1000)
+

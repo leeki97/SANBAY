@@ -5,7 +5,7 @@ derivations may support a calculated element. Null means unavailable, not zero.
 The existing fitted visibility models are not retrained by this module.
 """
 import math
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 VERSION = "qc1"
 # Model field, admissible range, allowed published units.
@@ -76,8 +76,9 @@ def prepare(data):
     """Sanitise input without filling missing times from adjacent hours."""
     hourly = data["hourly"]
     times = hourly["time"]
-    if len(set(times)) != len(times):
-        raise ValueError("Giờ dự báo trùng nhau")
+    parsed=[datetime.fromisoformat(s.replace("Z","+00:00")) for s in times]
+    if any(d.minute or d.second or d.microsecond for d in parsed) or any(a>=b for a,b in zip(parsed,parsed[1:])):
+        raise ValueError("Giờ dự báo phải tăng dần, không trùng và đúng giờ tròn")
     out = dict(hourly)
     quality = []
     for field in SPECS:

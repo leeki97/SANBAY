@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 from . import mos
-from . import fog_context, regime_visibility, quality_control
+from . import fog_context, regime_visibility, quality_control, aviation_diagnostics
 
 from airports import (
     AIRPORT_DATABASE,
@@ -169,7 +169,7 @@ def _extract_series_with_fallback(
 
 
 def parse_local_dt(dt_text: str) -> datetime:
-    dt = datetime.fromisoformat(dt_text.replace("Z", ""))
+    dt = datetime.fromisoformat(dt_text.replace("Z", "+00:00"))
     if dt.tzinfo is None:
         return dt.replace(tzinfo=ZoneInfo(TIMEZONE))
     return dt.astimezone(ZoneInfo(TIMEZONE))
@@ -2140,11 +2140,11 @@ def format_trough_latitude_summary(scan_result: Dict[str, Any]) -> str:
 
 def _ifs_bundle(data, airport_code, extended) -> tuple:
     """Hiệu chỉnh IFS từ phản hồi đã lưu và ghép theo giờ Việt Nam."""
-    units = data["hourly_units"]
-    if (data.get("utc_offset_seconds") != 25200 or units["visibility"] != "m"
-            or units["temperature_2m"] != "°C" or units["dew_point_2m"] != "°C"
-            or units["precipitation"] != "mm" or units["cloud_cover_low"] != "%"
-            or units["wind_speed_10m"] not in ("km/h", "m/s")):
+    units = data.get("hourly_units") or {}
+    if (data.get("utc_offset_seconds") != 25200 or units.get("visibility") != "m"
+            or units.get("temperature_2m") != "°C" or units.get("dew_point_2m") != "°C"
+            or units.get("precipitation") != "mm" or units.get("cloud_cover_low") != "%"
+            or units.get("wind_speed_10m") not in ("km/h", "m/s")):
         return {}, {}
     h = data["hourly"]
     hours, corrections = {}, {}
@@ -2166,13 +2166,16 @@ def _ifs_bundle(data, airport_code, extended) -> tuple:
                             continue
                 except (ValueError, TypeError, KeyError, IndexError, OSError, ArithmeticError):
                     pass
-            raw = float(h["visibility"][i])
-            if not math.isfinite(raw) or raw < 0:
+            raw = quality_control.read(data,"visibility",i)
+            if raw is None:
                 continue
             if raw <= 1000:
                 hours[dt] = raw
                 if raw < 1000:
                     continue
+            required=("temperature_2m","dew_point_2m","cloud_cover_low","wind_speed_10m","precipitation")
+            if any(quality_control.read(data,key,i) is None for key in required) or h["dew_point_2m"][i] > h["temperature_2m"][i]+.5:
+                continue
             inputs = dict(
                 time_vn=dt, visibility_m=raw, temperature_c=h["temperature_2m"][i],
                 dewpoint_c=h["dew_point_2m"][i], low_cloud_pct=h["cloud_cover_low"][i],
@@ -2279,9 +2282,11 @@ def calculate_airport_forecasts(inputs, lat, airport_code, api_wind_unit="kmh", 
         fog_context.annotate(block, ground, parse_local_dt, _fog_or_mist_code, lat)
     fetched_at = str(raw_data.get("_fetched_at", ""))
     ifs_values = quality_control.same_hour_ifs(inputs.get("ifs"))
-    return [quality_control.finalise(convert_forecast_wind(fc, api_wind_unit), q,
-                                    ifs_values.get(fc.forecast_time))
-            for fc, q in zip(processed, quality, strict=True)], fetched_at
+    result = [quality_control.finalise(convert_forecast_wind(fc, api_wind_unit), q,
+                                      ifs_values.get(fc.forecast_time))
+              for fc, q in zip(processed, quality, strict=True)]
+    aviation_diagnostics.enrich(result, inputs, airport_cfg, profiles or {}, parse_local_dt)
+    return result, fetched_at
 
 
 # Hồi quy logistic L2 (C=0.25), METAR và IFS 00Z từ tháng 1–9/2026,

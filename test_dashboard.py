@@ -29,6 +29,22 @@ class ForecastTests(unittest.TestCase):
         self.assertEqual(rows[2]["stamp"],"2027-01-01T00:00")
         self.assertEqual(rows[0]["kind"],"Mô hình giờ đã qua")
 
+    def test_qc2_null_dashboard(self):
+        from dataclasses import replace
+        from dashboard import pack
+        fc=replace(self.hours[0],visibility_m=None,estimated_cloud_base_ft=None,
+                   estimated_cloud_top_ft=None,temperature_2m=None,dew_point_2m=None,
+                   relative_humidity_2m=None,precipitation=None,rain=None,showers=None,
+                   weather_code=None,cloud_cover=None,wind_speed_10m=None,wind_gusts_10m=None,
+                   mos_values={"quality_control":{"direct_visibility_only":True,"cloud":"missing"},
+                               "aviation_v2":{"visibility_trial_m":None}})
+        r=pack(fc,21.5,"Dự báo")
+        self.assertIsNone(r["amount"])
+        self.assertIsNone(r["estimated_cloud_base_ft"])
+        self.assertEqual(r["wx"],"Thiếu dữ liệu hiện tượng")
+        self.assertIsNone(m.convert_forecast_wind(fc,"ms").wind_speed_10m)
+        self.assertIn("aviation_v2",r["mos_values"])
+
     def test_midnight_history(self):
         now = self.now + timedelta(hours=2)
         saved = {}
@@ -69,3 +85,4 @@ class ForecastTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -11,11 +11,12 @@ from central import GRID, TZ, configured_store, station_key
 from forecast_engine.meteorology import calculate_airport_forecasts, parse_local_dt
 from forecast_engine.shared_ifs import decode as decode_grid, box, cell_profile
 from forecast_engine.nowcast import visibility_3h
+from forecast_engine.aviation_diagnostics import refresh_product
 from model_fields import POINTS
 import site_bias
 import pbl_main
 
-FORMULA_VERSION = "vis-3model-mist2-qc1"
+FORMULA_VERSION = "vis-3model-mist2-qc2"
 SITES = {site["code"]: site for site in AIRPORT_DATABASE.values()}
 
 
@@ -26,7 +27,7 @@ def calculate(inputs, code, frames=None):
                 for stamp, frame in frames.items()}
     site = SITES[code]
     corners = box(site["lat"], site["lon"])
-    profiles = {t: cell_profile(frame, corners) for t, frame in (frames or {}).items()}
+    profiles = {t: cell_profile(frame, corners, (site["lat"],site["lon"])) for t, frame in (frames or {}).items()}
     rows, _ = calculate_airport_forecasts(inputs, site["lat"], code, profiles=profiles)
     result = [asdict(row) for row in rows]
     if not result:
@@ -115,6 +116,11 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
                     print(code,"PBL",sum("pbl_main" in (r.get("mos_values") or {}) for r in data))
                 except Exception as exc:
                     print(code,"Bỏ qua PBL",type(exc).__name__)
+            if code in SITES and (params or code in calibrations):
+                site=SITES[code]
+                corners=box(site["lat"],site["lon"])
+                profiles={t:cell_profile(frame,corners,(site["lat"],site["lon"])) for t,frame in (grids.get(input_cycle) or {}).items()} if use_grid else {}
+                refresh_product(data,inputs,site,profiles,parse_local_dt)
             # Lượt tính lại lịch sử giữ giờ thu ban đầu và không đẩy bản cũ
             # lên trước bản mới trong truy vấn của web.
             reference = stamp if cycle is not None else datetime.now(TZ)
