@@ -16,4 +16,4 @@ jobs:
       - run: python -m unittest -v test_dashboard
       - run: python -m unittest -v test_visibility test_regime test_quality test_verify_visibility test_aviation_qc2
         working-directory: forecast_worker
-      - run: node --check panel/app.js && node --check panel/synoptic.js && node panel/test_qc2.js
+      - run: node --check panel/app.js && node --check panel/synoptic.js && node panel/test_qc2.js && node panel/test_vvtx_nowcast.js
