@@ -48,6 +48,8 @@ def apply(output, inputs, params, parse_local):
     indices = {t:i for i,t in enumerate(h.get("time") or [])}
     for row in output:
         meta = row.get("mos_values") or {}
+        if (meta.get("quality_control") or {}).get("direct_visibility_only"):
+            continue
         if "site_bias" in meta or not (row.get("vis_source") or "").startswith(("IFS","MOS")):
             continue
         stamp = row["forecast_time"]
@@ -66,3 +68,4 @@ def apply(output, inputs, params, parse_local):
             row["mos_values"] = dict(meta,site_bias=dict(before=old,version=VERSION))
             row["visibility_m"] = new
             row["vis_source"] += " · Hiệu chỉnh sân bay"
+

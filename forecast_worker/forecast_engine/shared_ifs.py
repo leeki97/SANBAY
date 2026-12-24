@@ -30,12 +30,37 @@ def box(lat,lon):
     return [(y,x),(y,x+5),(y+5,x),(y+5,x+5)]
 
 
-def cell_profile(frame,corners):
+def point_profile(frame,corners,lat,lon):
+    """Bilinear interpolation on the existing coarse grid; no invented high resolution.
+    A pressure level is omitted unless all 4 corners contain valid above-ground data."""
+    y,x=corners[0]
+    a,b=(lon-x)/5,(lat-y)/5
+    if not (0<=a<=1 and 0<=b<=1):
+        return {}
+    weights=((1-a)*(1-b),a*(1-b),(1-a)*b,a*b)
+    pts=[frame.get(k,{}) for k in corners]
+    if not all(pts):
+        return {}
+    valid=lambda x:type(x) in (int,float) and math.isfinite(x)
+    keys=set.intersection(*(set(p) for p in pts))
+    result={k:round(sum(w*p[k] for w,p in zip(weights,pts)),4) for k in keys
+            if not k.startswith(("d","s")) and all(valid(p[k]) for p in pts)}
+    for level in (925,850,700,500,200):
+        vectors=[uv(p,level) for p in pts]
+        if any(v is None or not all(map(valid,v)) for v in vectors):continue
+        u=sum(w*v[0] for w,v in zip(weights,vectors));v=sum(w*v[1] for w,v in zip(weights,vectors))
+        s=math.hypot(u,v)
+        result[f"s{level}"]=round(s,3)
+        if s>.2:result[f"d{level}"]=round(math.degrees(math.atan2(-u,-v))%360,3)%360
+    return result
+
+
+def cell_profile(frame,corners,lat_lon=None):
     # Thứ tự Tây Nam, Đông Nam, Tây Bắc, Đông Bắc. Chỉ tính khi đủ bốn góc.
     pts=[frame.get(k,{}) for k in corners]
     fields=set.intersection(*(set(p) for p in pts))
     profile={k:mean(p[k] for p in pts) for k in fields
-             if not k.startswith("d") and all(p[k] is not None for p in pts)}
+             if not k.startswith("d") and all(type(p[k]) in (int,float) and math.isfinite(p[k]) for p in pts)}
     lat=corners[0][0]+2.5
     dx=5*111200*math.cos(math.radians(lat))
     dy=5*111200
@@ -46,7 +71,7 @@ def cell_profile(frame,corners):
         profile["ew"],profile["ns"]=diff([p["p"] for p in pts])
     for level in (925,850,700,500,200):
         vectors=[uv(p,level) for p in pts]
-        if None in vectors:continue
+        if None in vectors or f"s{level}" not in profile:continue
         us,vs=zip(*vectors)
         u,v=mean(us),mean(vs)
         profile[f"coherence{level}"] = math.hypot(u,v)/max(profile[f"s{level}"], 1e-6)
@@ -60,6 +85,8 @@ def cell_profile(frame,corners):
                 if key in profile:
                     de,dn=diff([p[key] for p in pts])
                     profile["adv"+key]=-21600*(u*de/dx+v*dn/dy)
+    if lat_lon is not None:
+        profile["point_interpolation"]=point_profile(frame,corners,*lat_lon)
     return profile
 
 
@@ -138,3 +165,4 @@ def report(frames,lat,lon):
         rows[t]=dict(blocked=blocked,split=split,checks=checks,profile=a,corners=corners,count=len(g),total=25,
                      grid=[[y,x,p['p'],p.get('d850'),p.get('s850')] for (y,x),p in sorted(g.items(),reverse=True)])
     return profiles,rows
+

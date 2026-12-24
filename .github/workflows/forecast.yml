@@ -21,6 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   forecast:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -50,3 +51,4 @@ jobs:
           if [[ -n "$CALC_CYCLE" ]]; then args+=(--cycle "$CALC_CYCLE"); fi
           if [[ "$CALC_RECOMPUTE" == "true" ]]; then args+=(--recompute); fi
           python compute.py "${args[@]}"
+

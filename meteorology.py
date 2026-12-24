@@ -89,10 +89,14 @@ class HourlyForecast:
 
 def _wind_in_kmh(speed: float, wind_unit: str) -> float:
     # Loại sai số dấu chấm động khi đổi lại sang km/h tại các ngưỡng phân loại.
+    if speed is None:
+        return None
     return round(speed * 3.6, 10) if wind_unit in ("ms", "m/s") else speed
 
 
 def _wind_from_kmh(speed: float, wind_unit: str) -> float:
+    if speed is None:
+        return None
     return speed / 3.6 if wind_unit in ("ms", "m/s") else speed
 
 
@@ -177,7 +181,7 @@ def _extract_series_with_fallback(
 
 
 def parse_local_dt(dt_text: str) -> datetime:
-    dt = datetime.fromisoformat(dt_text.replace("Z", ""))
+    dt = datetime.fromisoformat(dt_text.replace("Z", "+00:00"))
     if dt.tzinfo is None:
         return dt.replace(tzinfo=ZoneInfo(TIMEZONE))
     return dt.astimezone(ZoneInfo(TIMEZONE))
@@ -2337,3 +2341,4 @@ def get_processed_airport_forecasts(
     fog_context.annotate(processed, ground, parse_local_dt, _fog_or_mist_code, lat)
     fetched_at = str(raw_data.get("_fetched_at", current_cycle))
     return [convert_forecast_wind(fc, api_wind_unit) for fc in processed], fetched_at
+
