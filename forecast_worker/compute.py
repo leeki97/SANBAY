@@ -16,6 +16,9 @@ from model_fields import POINTS
 import site_bias
 import pbl_main
 import vvtx_history
+import vvth_history
+
+HISTORICAL = {"VVTX": vvtx_history, "VVTH": vvth_history}
 
 FORMULA_VERSION = "vis-3model-mist2-qc2"
 SITES = {site["code"]: site for site in AIRPORT_DATABASE.values()}
@@ -90,8 +93,8 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
                 version += "-" + site_bias.VERSION
             else:
                 params = None
-            if code == "VVTX" and cycle is None:
-                version += "-" + vvtx_history.VERSION
+            if code in HISTORICAL and cycle is None:
+                version += "-" + HISTORICAL[code].VERSION
             if not force and products.published(name, stamp, version):
                 skipped += 1
                 continue
@@ -119,10 +122,10 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
                     print(code,"PBL",sum("pbl_main" in (r.get("mos_values") or {}) for r in data))
                 except Exception as exc:
                     print(code,"Bỏ qua PBL",type(exc).__name__)
-            if code == "VVTX" and cycle is None:
-                changed = vvtx_history.apply(data, code, stamp, parse_local_dt, publication=datetime.now(TZ))
-                print(code, "MOS lịch sử mùa đông thay đổi tầm nhìn", changed, flush=True)
-            if code in SITES and (params or code in calibrations or (code == "VVTX" and cycle is None)):
+            if code in HISTORICAL and cycle is None:
+                changed = HISTORICAL[code].apply(data, code, stamp, parse_local_dt, publication=datetime.now(TZ))
+                print(code, "MOS lịch sử thay đổi tầm nhìn", changed, flush=True)
+            if code in SITES and (params or code in calibrations or (code in HISTORICAL and cycle is None)):
                 site=SITES[code]
                 corners=box(site["lat"],site["lon"])
                 profiles={t:cell_profile(frame,corners,(site["lat"],site["lon"])) for t,frame in (grids.get(input_cycle) or {}).items()} if use_grid else {}
@@ -204,4 +207,5 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
