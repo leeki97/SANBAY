@@ -235,7 +235,10 @@ function vvtxObservationFresh(clock,observed){
 function vvtxHistory(r){return r.mos_values?.["vvtx-historical-v1"]||null;}
 function vvthHistory(r){return r.mos_values?.["vvth-historical-v1"]||null;}
 function terrainHistory(r){return r.mos_values?.["terrain-physics-v1"]||null;}
-function stationHistory(r){return data.code==="VVTH"?vvthHistory(r):data.code==="VVTX"?vvtxHistory(r):terrainHistory(r);}
+function fogPhysics(r){return r.mos_values?.["fog-physics-v2"]||null;}
+function fogRisk(x){return ({forecast_below:"Dưới ngưỡng",strong:"Tín hiệu rõ",watch:"Theo dõi",no_signal:"Chưa có tín hiệu",unknown:"Thiếu dữ liệu"})[x]||"—";}
+function stationHistory(r){return fogPhysics(r)||(data.code==="VVTH"?vvthHistory(r):data.code==="VVTX"?vvtxHistory(r):terrainHistory(r));}
+const fogMode={model_fog:"Mô hình có sương mù",radiation:"Sương mù bức xạ / tích tụ lạnh",marine_advection:"Bình lưu ẩm từ biển",terrain_upslope:"Dòng ẩm lên địa hình",highland_cloud:"Mây thấp cao nguyên",cold_surface_advection:"Bình lưu qua mặt lạnh",drizzle_stratus:"Mưa phùn / mây tầng",rain_attenuation:"Suy giảm tầm nhìn do mưa",moist_visibility_watch:"Theo dõi mù ẩm",none:"Chưa đủ tín hiệu vật lý"};
 function terrainRisk(h){return ({strong:"Tín hiệu rõ",watch:"Theo dõi",no_signal:"Chưa có tín hiệu",unknown:"Thiếu dữ liệu"})[h?.low_cloud_signal]||"—";}
 const terrainMechanism={radiation:"Sương bức xạ",marine_advection:"Bình lưu ẩm từ biển",terrain_upslope:"Dòng ẩm lên địa hình",highland_cloud:"Mây thấp cao nguyên",cold_surface_advection:"Bình lưu qua mặt lạnh",drizzle_stratus:"Mưa phùn / mây tầng",none:"Chưa đủ tín hiệu vật lý"};
 function historySite(){return Boolean(data.code);}
@@ -403,8 +406,12 @@ function cards(r){
  };
  return card("Tầm nhìn",badge(r),(r.vis_source==="IFS + METAR"?"IFS · Hiệu chỉnh trạm":esc(r.vis_source))+(ok(r.vvtxNowcastVis)?" · METAR 1h: "+(r.vvtxNowcastVis>=9999?"≥10 km":fmt(r.vvtxNowcastVis)+" m"):""),"v")+card("Chân mây ước tính",fmt(r.b)+" "+cu(),r.mos_values?.quality_control?.cloud==="clear"?"Không mây theo mô hình":r.mos_values?.quality_control?.cloud==="conflict"?"Dữ liệu mây mâu thuẫn":r.mos_values?.quality_control?.cloud==="missing"?"Thiếu dữ liệu mây":"Mây thấp "+fmt(r.low)+"%","b")+
  (historySite()?card("Trần mây BKN/OVC",ok(r.c)?fmt(r.c)+" ft AGL":"—",stationHistory(r)?(ok(r.c)?"MOS · ước tính":"Chưa đủ tín hiệu trần mây"):"Ngoài phạm vi hiệu chỉnh / chưa cập nhật",null):"")+
- (data.code==="VVTH"&&vvthHistory(r)?card("Trần mây dưới 3000 ft",vvthHistory(r).ceiling_low_signal===true?"Có tín hiệu":vvthHistory(r).ceiling_low_signal===false?"Chưa có tín hiệu":"Thiếu dữ liệu","Cảnh báo thống kê · không phải quan trắc",null):"")+
- (terrainHistory(r)?card("Nguy cơ mây thấp",terrainRisk(terrainHistory(r)),esc(terrainHistory(r).profile)+" · chưa kiểm chứng METAR",null):"")+
+ (!fogPhysics(r)&&data.code==="VVTH"&&vvthHistory(r)?card("Trần mây dưới 3000 ft",vvthHistory(r).ceiling_low_signal===true?"Có tín hiệu":vvthHistory(r).ceiling_low_signal===false?"Chưa có tín hiệu":"Thiếu dữ liệu","Cảnh báo thống kê · không phải quan trắc",null):"")+
+ (!fogPhysics(r)&&terrainHistory(r)?card("Nguy cơ mây thấp",terrainRisk(terrainHistory(r)),esc(terrainHistory(r).profile)+" · chưa kiểm chứng METAR",null):"")+
+ (fogPhysics(r)?card("Tầm nhìn dưới 3 km",fogRisk(fogPhysics(r).visibility_3km_signal),esc(fogMode[fogPhysics(r).evidence?.mode]||"Chưa đủ dữ liệu"),null)+
+  card("Tầm nhìn dưới 1 km",fogRisk(fogPhysics(r).visibility_1km_signal),"Dự báo / tín hiệu · không phải quan trắc",null)+
+  card("Trần mây dưới 3000 ft",fogRisk(fogPhysics(r).ceiling_3000ft_signal),"AGL · không phải xác suất",null)+
+  card("Trần mây dưới 1000 ft",fogRisk(fogPhysics(r).ceiling_1000ft_signal),"AGL · không phải xác suất",null):"")+
  card("Gió 10 m · "+wu(),r.dir+" / "+spd(r.w),"Giật "+spd(r.g)+" "+wu(),"w")+
  card("Hiện tượng",esc(r.wx),esc(r.mos_values?.fog_context?.kind || ("Mây tổng "+fmt(r.cloud_cover)+"%")))+
  card("Nhiệt / điểm sương (°C)",fmt(r.t,1)+" / "+fmt(r.td,1),"RH "+fmt(r.rh)+"% · Δ "+fmt(r.spread,1)+"°C","t")+
@@ -460,8 +467,19 @@ function detail(r){
     ["Phạm vi MOS lịch sử VVTH","Tháng 10–12 · 0–48h từ bản thu NWP · không cần METAR trực tiếp"]);
   }
  }
+ const deep=fogPhysics(r);
+ if(deep)fields.push(["FogPhysics v2 · địa hình",deep.profile+" · độ chênh mẫu 5–15 km "+fmt(deep.sample_relief_m)+" m"],
+  ["Cơ chế vật lý",fogMode[deep.evidence?.mode]||"—"],
+  ["Thiếu hụt hơi nước (hPa)",fmt(deep.evidence?.vpd_hpa,2)],
+  ["Tầm nhìn nền / sau hiệu chỉnh",fmt(deep.visibility_before_m)+" / "+fmt(deep.visibility_after_m)+" m"],
+  ["Ngưỡng tầm nhìn 3 km / 1 km",fogRisk(deep.visibility_3km_signal)+" / "+fogRisk(deep.visibility_1km_signal)],
+  ["Ngưỡng trần mây 3000 / 1000 ft AGL",fogRisk(deep.ceiling_3000ft_signal)+" / "+fogRisk(deep.ceiling_1000ft_signal)],
+  ["Trần mây MOS BKN/OVC",ok(deep.ceiling_ft)?fmt(deep.ceiling_ft)+" ft AGL":"Chưa đủ bằng chứng độ cao"],
+  ["Kiểm chứng",deep.validation==="local_archive_checked"?"Đối chiếu mẫu METAR lưu trữ; không phải xác nhận độ chính xác chung":"Vật lý và NWP · chưa có METAR đối chiếu tại trạm"],
+  ["Miền áp dụng","0–48h từ bản thu NWP · không cần METAR trực tiếp"],
+  ["Giới hạn",deep.visibility_reason==="validation_hold"?"Giữ tầm nhìn nền theo kết quả kiểm chứng":"Đồng thuận NWP và vật lý; VVTX có MOS tháng 12 riêng. Tín hiệu không phải xác suất"]);
  const terrain=terrainHistory(r);
- if(terrain)fields.push(["Địa hình tại sân bay",terrain.profile+" · độ chênh mẫu 5–15 km "+fmt(terrain.sample_relief_m)+" m"],
+ if(terrain&&!deep)fields.push(["Địa hình tại sân bay",terrain.profile+" · độ chênh mẫu 5–15 km "+fmt(terrain.sample_relief_m)+" m"],
   ["Cơ chế theo giờ",(terrainMechanism[terrain.mechanism]||"—")+" · "+terrain.season],
   ["Tầm nhìn trước / sau địa hình",fmt(terrain.visibility_before_m)+" / "+fmt(terrain.visibility_after_m)+" m"],
   ["Nguy cơ mây thấp",terrainRisk(terrain)+" · không phải độ cao hoặc xác suất"],
@@ -534,9 +552,9 @@ function renderTable(keep=false){
  const box=$("table"),x=box.scrollLeft,y=box.scrollTop,opened=new Set([...box.querySelectorAll("details[open]")].map(e=>e.dataset.k));
  const compact=$("group").selectedIndex===1;
  box.classList.toggle("compact",compact);
- const groups=["v b w a g ts t td p","v b w a","p ts a rh v g w t td","t td rh spread v w b a",data.code==="VVTX"?"v b c w g low rh t td":"v b c cr w g low rh t td"];
+ const groups=["v b w a g ts t td p","v b w a","p ts a rh v g w t td","t td rh spread v w b a","v b c c3 c1 w g low rh","v v3 v1 c c3 c1 w low rh spread"];
  const keys=["wx",...groups[$("group").selectedIndex].split(" ")];
- const labels={v:"Tầm nhìn",c:"Trần mây|ft AGL",cr:data.code==="VVTH"?"Tín hiệu|dưới 3000 ft":"Nguy cơ|mây thấp",b:"Chân mây|"+cu(),w:"Gió|"+wu(),g:"Giật|"+wu(),ts:"Dông|%",p:"Mưa|%",a:"Mưa|mm",low:"Mây thấp|%",rh:"Ẩm|%",t:"Nhiệt|°C",td:"Điểm sương|°C",spread:"T − Td|°C",wx:"Hiện tượng"};
+ const labels={v:"Tầm nhìn",c:"Trần mây|ft AGL",cr:data.code==="VVTH"?"Tín hiệu|dưới 3000 ft":"Nguy cơ|mây thấp",v3:"Tín hiệu|dưới 3 km",v1:"Tín hiệu|dưới 1 km",c3:"Trần mây|dưới 3000 ft",c1:"Trần mây|dưới 1000 ft",b:"Chân mây|"+cu(),w:"Gió|"+wu(),g:"Giật|"+wu(),ts:"Dông|%",p:"Mưa|%",a:"Mưa|mm",low:"Mây thấp|%",rh:"Ẩm|%",t:"Nhiệt|°C",td:"Điểm sương|°C",spread:"T − Td|°C",wx:"Hiện tượng"};
  const cell=v=>"<span>"+v+"</span>";
  const head='<div class="row head">'+cell("Giờ")+keys.map(k=>cell(labels[k].replace("|","<small>")+(labels[k].includes("|")?"</small>":""))).join("")+"</div>";
  let result="",last="";
@@ -546,7 +564,7 @@ function renderTable(keep=false){
    if(last)result+="</details>";
    result+=`<details class="date" data-k="${d}" ${(keep?opened.has(d):!i||current.startsWith(d))?"open":""}><summary>${date(d)}/${d.slice(0,4)}</summary>${head}`;last=d;
   }
-  const format=k=>k==="v"?badge(r):k==="cr"?(data.code==="VVTH"?(vvthHistory(r)?.ceiling_low_signal===true?"Có":vvthHistory(r)?.ceiling_low_signal===false?"Không":"—"):terrainRisk(terrainHistory(r))):k==="w"?r.dir+(compact?"<br>":" ")+spd(r.w):k==="g"?spd(r.g):k==="wx"?esc(r.wx):fmt(r[k],["t","td","a","spread"].includes(k)?1:0);
+  const format=k=>k==="v"?badge(r):["v3","v1","c3","c1"].includes(k)?fogRisk(fogPhysics(r)?.[({v3:"visibility_3km_signal",v1:"visibility_1km_signal",c3:"ceiling_3000ft_signal",c1:"ceiling_1000ft_signal"})[k]]):k==="cr"?(data.code==="VVTH"?(vvthHistory(r)?.ceiling_low_signal===true?"Có":vvthHistory(r)?.ceiling_low_signal===false?"Không":"—"):terrainRisk(terrainHistory(r))):k==="w"?r.dir+(compact?"<br>":" ")+spd(r.w):k==="g"?spd(r.g):k==="wx"?esc(r.wx):fmt(r[k],["t","td","a","spread"].includes(k)?1:0);
   result+=`<details class="hour ${i===index?"picked":""} ${old?"old":r.stamp===current?"now":""}" data-i="${i}" data-k="${r.stamp}" ${keep&&opened.has(r.stamp)?"open":""}><summary class="row">${cell(stamp(r.stamp)+(old?"<br><small>"+(r.kind==="Dự báo đã lưu"?"Đã lưu":"Mô hình")+"</small>":""))}${keys.map(k=>cell(format(k))).join("")}</summary>${detail(r)}</details>`;
  });
  box.innerHTML=result?result+"</details>":"—";box.scrollTop=keep?y:0;box.scrollLeft=keep?x:0;
@@ -560,7 +578,7 @@ $("csv").onclick=()=>{
  if(!view.length)return;
  const output=view.map(r=>{
   const {mos_values,...forecast}=data.hours[rows.indexOf(r)];
-  return {san_bay:data.code,...forecast,qc_phien_ban:mos_values?.quality_control?.version,qc_may:mos_values?.quality_control?.cloud,qc_bien_thieu:mos_values?.quality_control?.missing?.join(";"),qc_tam_nhin_truc_tiep:mos_values?.quality_control?.direct_visibility_only,qc2_tam_nhin_m:mos_values?.aviation_v2?.visibility_trial_m,qc2_co_che_suong:mos_values?.aviation_v2?.fog_signal,qc2_tran_may_ft:mos_values?.aviation_v2?.ceiling?.estimated_ft,qc2_tran_may_trang_thai:mos_values?.aviation_v2?.ceiling?.state,qc2_lcl_ft:mos_values?.aviation_v2?.ceiling?.parcel_lcl_ft,qc2_tam_nhin_thanh_vien:JSON.stringify(mos_values?.aviation_v2?.ensemble?.visibility_members_m||{}),vvtx_mos_lich_su_phien_ban:vvtxHistory(r)?.version,vvtx_tam_nhin_truoc_m:vvtxHistory(r)?.visibility_before_m,vvtx_tam_nhin_hieu_chinh_m:vvtxHistory(r)?.visibility_after_m,vvtx_tran_may_bkn_ovc_ft:vvtxHistory(r)?.ceiling_ft,vvtx_tran_may_trang_thai:vvtxHistory(r)?.ceiling_state,vvth_mos_lich_su_phien_ban:vvthHistory(r)?.version,vvth_tam_nhin_truoc_m:vvthHistory(r)?.visibility_before_m,vvth_tam_nhin_hieu_chinh_m:vvthHistory(r)?.visibility_after_m,vvth_tran_may_bkn_ovc_ft:vvthHistory(r)?.ceiling_ft,vvth_tran_may_trang_thai:vvthHistory(r)?.ceiling_state,vvth_tin_hieu_tran_may_thap:vvthHistory(r)?.ceiling_low_signal,vvth_diem_tran_may_thap:vvthHistory(r)?.ceiling_low_risk_score,terrain_phien_ban:terrainHistory(r)?.version,terrain_kiem_chung:terrainHistory(r)?.validation,terrain_khu_vuc:terrainHistory(r)?.profile,terrain_dia_hinh_m:terrainHistory(r)?.sample_relief_m,terrain_che_chan:terrainHistory(r)?.sample_shelter,terrain_co_che:terrainHistory(r)?.mechanism,terrain_tam_nhin_truoc_m:terrainHistory(r)?.visibility_before_m,terrain_tam_nhin_sau_m:terrainHistory(r)?.visibility_after_m,terrain_ly_do:terrainHistory(r)?.visibility_reason,terrain_tran_may_ft:terrainHistory(r)?.ceiling_ft,terrain_tran_may_trang_thai:terrainHistory(r)?.ceiling_state,terrain_nguy_co_may_thap:terrainHistory(r)?.low_cloud_signal,vvtx_metar_nowcast_m:r.vvtxNowcastVis,vvtx_metar_ceiling_ft:r.vvtxNowcastCeiling,vvtx_metar_observed_at:r.vvtxNowcastObservedAt,qc2_nowcast_m:r.qcNowcastTrial,qc2_nowcast_observed_at:r.qcNowcastObservedAt,tam_nhin_hien_thi_m:r.v,gio_quan_trac_hieu_chinh:r.siteVisSource||"",...Object.fromEntries(["wet","dz","ts","bkn","base","ceiling"].map(k=>["mos_"+k,mos_values?.[k]])),["gio_"+wu()]:spd(r.w),["giat_"+wu()]:spd(r.g),["chan_may_"+cu()]:fmt(r.b),["dinh_may_"+cu()]:fmt(r.top),gioi_han_10km:r.cap};
+  return {san_bay:data.code,...forecast,qc_phien_ban:mos_values?.quality_control?.version,qc_may:mos_values?.quality_control?.cloud,qc_bien_thieu:mos_values?.quality_control?.missing?.join(";"),qc_tam_nhin_truc_tiep:mos_values?.quality_control?.direct_visibility_only,qc2_tam_nhin_m:mos_values?.aviation_v2?.visibility_trial_m,qc2_co_che_suong:mos_values?.aviation_v2?.fog_signal,qc2_tran_may_ft:mos_values?.aviation_v2?.ceiling?.estimated_ft,qc2_tran_may_trang_thai:mos_values?.aviation_v2?.ceiling?.state,qc2_lcl_ft:mos_values?.aviation_v2?.ceiling?.parcel_lcl_ft,qc2_tam_nhin_thanh_vien:JSON.stringify(mos_values?.aviation_v2?.ensemble?.visibility_members_m||{}),vvtx_mos_lich_su_phien_ban:vvtxHistory(r)?.version,vvtx_tam_nhin_truoc_m:vvtxHistory(r)?.visibility_before_m,vvtx_tam_nhin_hieu_chinh_m:vvtxHistory(r)?.visibility_after_m,vvtx_tran_may_bkn_ovc_ft:vvtxHistory(r)?.ceiling_ft,vvtx_tran_may_trang_thai:vvtxHistory(r)?.ceiling_state,vvth_mos_lich_su_phien_ban:vvthHistory(r)?.version,vvth_tam_nhin_truoc_m:vvthHistory(r)?.visibility_before_m,vvth_tam_nhin_hieu_chinh_m:vvthHistory(r)?.visibility_after_m,vvth_tran_may_bkn_ovc_ft:vvthHistory(r)?.ceiling_ft,vvth_tran_may_trang_thai:vvthHistory(r)?.ceiling_state,vvth_tin_hieu_tran_may_thap:vvthHistory(r)?.ceiling_low_signal,vvth_diem_tran_may_thap:vvthHistory(r)?.ceiling_low_risk_score,terrain_phien_ban:terrainHistory(r)?.version,terrain_kiem_chung:terrainHistory(r)?.validation,terrain_khu_vuc:terrainHistory(r)?.profile,terrain_dia_hinh_m:terrainHistory(r)?.sample_relief_m,terrain_che_chan:terrainHistory(r)?.sample_shelter,terrain_co_che:terrainHistory(r)?.mechanism,terrain_tam_nhin_truoc_m:terrainHistory(r)?.visibility_before_m,terrain_tam_nhin_sau_m:terrainHistory(r)?.visibility_after_m,terrain_ly_do:terrainHistory(r)?.visibility_reason,terrain_tran_may_ft:terrainHistory(r)?.ceiling_ft,terrain_tran_may_trang_thai:terrainHistory(r)?.ceiling_state,terrain_nguy_co_may_thap:terrainHistory(r)?.low_cloud_signal,fog_phien_ban:fogPhysics(r)?.version,fog_kiem_chung:fogPhysics(r)?.validation,fog_co_che:fogPhysics(r)?.evidence?.mode,fog_tam_nhin_truoc_m:fogPhysics(r)?.visibility_before_m,fog_tam_nhin_sau_m:fogPhysics(r)?.visibility_after_m,fog_tin_hieu_duoi_3000m:fogPhysics(r)?.visibility_3km_signal,fog_tin_hieu_duoi_1000m:fogPhysics(r)?.visibility_1km_signal,fog_tin_hieu_tran_may_duoi_3000ft:fogPhysics(r)?.ceiling_3000ft_signal,fog_tin_hieu_tran_may_duoi_1000ft:fogPhysics(r)?.ceiling_1000ft_signal,fog_tran_may_mos_ft:fogPhysics(r)?.ceiling_ft,vvtx_metar_nowcast_m:r.vvtxNowcastVis,vvtx_metar_ceiling_ft:r.vvtxNowcastCeiling,vvtx_metar_observed_at:r.vvtxNowcastObservedAt,qc2_nowcast_m:r.qcNowcastTrial,qc2_nowcast_observed_at:r.qcNowcastObservedAt,tam_nhin_hien_thi_m:r.v,gio_quan_trac_hieu_chinh:r.siteVisSource||"",...Object.fromEntries(["wet","dz","ts","bkn","base","ceiling"].map(k=>["mos_"+k,mos_values?.[k]])),["gio_"+wu()]:spd(r.w),["giat_"+wu()]:spd(r.g),["chan_may_"+cu()]:fmt(r.b),["dinh_may_"+cu()]:fmt(r.top),gioi_han_10km:r.cap};
  });
  const cols=Object.keys(output[0]);download(data.code+"_"+view[0].stamp.slice(0,10),[cols.join(","),...output.map(r=>cols.map(k=>'"'+String(r[k]??"").replaceAll('"','""')+'"').join(","))]);
 };
