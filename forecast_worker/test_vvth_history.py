@@ -73,5 +73,34 @@ class TestVVTHHistory(unittest.TestCase):
         self.assertEqual(apply(no_future,"VVTH",STAMP,parse,publication=STAMP+timedelta(hours=3)),0)
         self.assertNotIn(VERSION,no_future[0]["mos_values"])
 
+class TestMultiStationPublish(unittest.TestCase):
+    def test_bias_configuration_not_replaced_by_grid_profiles(self):
+        from unittest.mock import Mock, patch
+        import compute
+        from central import TZ
+        first, second = {"31": 300}, {"41": 400}
+        config = Mock()
+        def request(method, params):
+            values = {"VVTX": first, "VVTH": second} if params["id"] == "eq."+compute.site_bias.VERSION else {}
+            return Mock(json=lambda: [{"parameters": values}])
+        config.request.side_effect = request
+        raw, products = Mock(), Mock()
+        stamp = datetime(2026,12,1,7,tzinfo=TZ)
+        def latest(name, metadata=False, cycle=None):
+            if name == compute.GRID:
+                return None
+            return (stamp, "2026-12-01T00:00:00+00:00") if metadata else ({}, stamp, "2026-12-01T00:00:00+00:00")
+        raw.latest.side_effect = latest
+        products.published.return_value = False
+        with patch.object(compute,"configured_store",return_value=config), \
+             patch.object(compute,"calculate",return_value=[]), \
+             patch.object(compute,"has_coverage",return_value=True), \
+             patch.object(compute,"refresh_product"), \
+             patch.object(compute.site_bias,"apply") as bias:
+            self.assertTrue(compute.publish(raw,products,["VVTX","VVTH"]))
+            self.assertEqual([call.args[2] for call in bias.call_args_list],[first,second])
+            self.assertTrue(all(compute.site_bias.VERSION in call.args[4] for call in products.publish.call_args_list))
+
+
 if __name__=="__main__":
     unittest.main()
