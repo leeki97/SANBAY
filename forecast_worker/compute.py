@@ -101,6 +101,8 @@ def publish(raw, products, codes, cycle=None, force=False, require_input=False):
                 version += "-" + terrain_physics.VERSION
             if code in fog_physics.PROFILES and cycle is None:
                 version += "-" + fog_physics.VERSION
+                if code == "VVTX":
+                    version += "-" + fog_physics.VVTX_REVISION
             if not force and products.published(name, stamp, version):
                 skipped += 1
                 continue
@@ -221,5 +223,6 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
 

@@ -67,3 +67,50 @@ Two subsequently retrieved cycles (not fitted or used for recipe selection),
 some earlier forecasts, so not independent weather events. No claim of
 verified generalizable improvement; retained as narrow conditional December
 research correction. Revisit with more independent events and seasons.
+
+
+
+## VVTX-only drizzle/drying correction (25 December 2026)
+
+A user observation at VVTX reported slight drizzle and 10 km visibility from
+07:00 local time on 25 December (not an independently authenticated METAR
+series). The actual archived pre-event run captured 03:15 local predicted
+2,200 m at 07:00–11:00 even as RH decreased, T–Td increased and the named models
+forecast good visibility. The archived run captured 07:15 had 2,200 m at 08:00;
+its raw IFS value was 8,680 m and GFS was at least 10 km. Exact replay of
+the existing FogPhysics stage reproduced all 240/240 stored visibility values
+for each run before modification.
+
+Revision `vvtx-drizzle-drying-v1` retains the existing diagnostic key
+`fog-physics-v2` but changes the VVTX worker product version. It vetoes the
+local 2,200 m MOS target only for a December daylight, QC-passing drying
+transition (T–Td >=2.5 C, RH <=85.5%, no worsening moisture gradient,
+two same named models >=5 km now and >=4 km previously, no model fog,
+convection, freezing precipitation, or independent low-visibility vote).
+A model code 51 with <=0.3 mm/h can veto the collapse; this is NOT a
+measured drizzle-intensity rule. If current precipitation <=0.1 mm/h and
+both previous/current named models >=5 km, recover no further than the
+lower current named-model visibility (capped 10 km), **only** when the
+local MOS would otherwise have imposed 2,200 m. Never raise a baseline
+below 3 km, override an independent extinction reduction, or modify
+cloud, precipitation, wind or any other airport. No recurring METAR.
+
+Replay: 03:15 archived run, 07:00 2,200 -> 4,086 m (no upward recovery
+because the previous IFS value was 4,880 m and current precipitation 0.2 mm);
+08:00 2,200 -> 10,000 m (both named members >=10 km). 07:15 archived run,
+08:00 2,200 -> 8,680 m. These are retrospective comparisons, not rewritten
+observations, and the 07:00 forecast remains below the reported 10 km.
+
+Regression: replayed 18 archived raw station inputs captured Dec 15–21
+with current site/PBL/historical coefficients (PBL skipped when old cycle
+metadata unavailable, as production does); no regional grid supplied,
+equal baseline for both variants. Exact valid-hour match using the user's
+December CSV, 753 forecast/observation pairs, 145 unique observed hours.
+All 753 unchanged; capped MAE 1,038.4 m both versions. Strict <3 km
+hits/false alarms/misses 54/69/37 both; no <1 km observed events in this
+subset. This contains development data and repeated valid hours, not an
+independent blind validation. No new empirical evidence of <1 km skill.
+Synthetic tests retain model-supported <1 km events and protect existing
+low visibility, missing/member-disagreement, saturated, freezing,
+convection and stronger-precipitation cases. The revision is narrowly
+conditional, not a universal upward correction or an aviation decision aid.
