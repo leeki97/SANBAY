@@ -71,7 +71,33 @@ def load_presentation_tabs(folder: Path = PRESENTATION_DIR) -> List[tuple[str, s
 
 
 
-def _render_word(content: bytes) -> None:
+_COMPACT_IMAGE_WIDTH = 360
+
+
+def _document_image_styles(compact: bool) -> str:
+    # Only resize images inside the document dialog, not forecast charts.
+    limits = (
+        f"max-width: min(100%, {_COMPACT_IMAGE_WIDTH}px) !important; "
+        "max-height: min(33vh, 280px) !important;"
+        if compact else
+        "max-width: 100% !important; max-height: none !important;"
+    )
+    return f"""
+<style>
+[role="dialog"] [data-testid="stImage"] img,
+[role="dialog"] [data-testid="stMarkdownContainer"] img {{
+    {limits}
+    width: auto !important;
+    height: auto !important;
+    object-fit: contain;
+    display: block;
+    margin: 0.35rem auto;
+}}
+</style>
+"""
+
+
+def _render_word(content: bytes, compact: bool = True) -> None:
     from io import BytesIO
     from docx import Document
     from docx.oxml.ns import qn
@@ -91,7 +117,7 @@ def _render_word(content: bytes) -> None:
             part = document.part.related_parts.get(rid)
             if part and part.content_type.startswith("image/"):
                 try:
-                    st.image(part.blob, width="stretch")
+                    st.image(part.blob, width=_COMPACT_IMAGE_WIDTH if compact else "stretch")
                     rendered = True
                 except Exception:
                     st.caption("Ảnh này chỉ xem được trong bản gốc.")
@@ -135,10 +161,20 @@ def show_model_presentation_modal() -> None:
         st.error("Không đọc được tệp này. Vui lòng chọn tài liệu khác.")
         return
     try:
+        compact = True
+        if file.suffix.lower() in {".docx", ".md"}:
+            image_mode = st.radio(
+                "Kích thước ảnh",
+                ["Ảnh gọn", "Ảnh lớn"],
+                horizontal=True,
+                key="sanbay_doc_image_size",
+            )
+            compact = image_mode == "Ảnh gọn"
+            st.markdown(_document_image_styles(compact), unsafe_allow_html=True)
         if file.suffix.lower() == ".pdf":
             st.pdf(content, height=540)
         elif file.suffix.lower() == ".docx":
-            _render_word(content)
+            _render_word(content, compact)
         else:
             body = _read_presentation_file(file)
             if not body:
