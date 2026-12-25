@@ -14,6 +14,8 @@ from forecast_engine.regime_visibility import SEA, season, sun_height_sine
 from forecast_engine.aviation_diagnostics import lcl_ft
 
 VERSION="fog-physics-v2"
+# Preserve diagnostic key for existing web clients; only VVTX product version changes.
+VVTX_REVISION="vvtx-drizzle-drying-v1"
 @dataclass(frozen=True)
 class Profile:
     name:str
@@ -216,6 +218,40 @@ def local_target(code,row,prev,dt):
     a,b=local_score(row,dt),local_score(prev,dt-timedelta(hours=1))
     return 2200. if a is not None and b is not None and min(a,b)>=0 else None
 
+def vvtx_drying_evidence(row,prev,site,dt,ev):
+    """Conservative exception to local <3 km MOS, not a diagnosis of clear air.
+
+    Daytime drying and distinct models must agree in two consecutive hours.
+    WMO 51 is a model code, not measured drizzle intensity. Permit up to
+    0.3 mm/h only to veto the statistical 2.2-km collapse (amount/code may
+    disagree); numerical recovery additionally needs <=0.1 mm/h now.
+    """
+    if (site.get("code")!="VVTX" or dt.month!=12 or prev is None
+        or ev.get("state")!="known" or ev.get("mode")!="none"
+        or sun_height_sine(site,dt)<=0):
+        return None
+    a,b=member_values(row),member_values(prev)
+    if len(set(a)&set(b))<2 or min(a.values())<5000 or min(b.values())<4000:
+        return None
+    for r in (prev,row):
+        if (not usable(r) or convection(r) or r["weather_code"] not in (0,1,2,3,51)
+            or r["precipitation"]>.3
+            or (r["weather_code"] in (0,1,2,3) and r["precipitation"]>0)
+            or (m(r).get("aviation_v2") or {}).get("fog_signal")!="none"):
+            return None
+    if not (gap(row)>=2.5 and gap(prev)>=2.0 and gap(row)>=gap(prev)
+            and row["relative_humidity_2m"]<=85.5 and prev["relative_humidity_2m"]<=88
+            and row["relative_humidity_2m"]<=prev["relative_humidity_2m"]
+            and valid(row.get("visibility_raw"),5000,200000)):
+        return None
+    # Low baseline (<3 km), fog, stronger precipitation and any dissenting
+    # model must retain protection. The lower named member is an upper bound,
+    # not a fixed 10-km floor. No upward correction from a marginal prior hour.
+    target=min(a.values()) if min(b.values())>=5000 and row["precipitation"]<=.1 else None
+    return {"members_min_m":min(a.values()),"previous_members_min_m":min(b.values()),
+            "recovery_target_m":target}
+
+
 def combine_extinction(old,target,alpha):
     # beta proxy = -log(0.05)/V. Blend extinction, not distance; no added
     # unobserved aerosol/liquid water. Target is the conservative NWP vote.
@@ -284,8 +320,10 @@ def apply(data,code,site,captured,parse,*,publication=None):
         if VERSION not in mm and 0<lead<=48 and (publication is None or dt>publication):
             ev=evidence(row,prev,prev2,code,site,dt)
             old=row.get("visibility_m");new=old;reason="keep_baseline";target=None;alpha=None
+            local_veto=False;score=local_score(row,dt) if code=="VVTX" else None
             target1=supported_target(row,prev,1000,ev) if prev is not None else None
             target3=supported_target(row,prev,3000,ev) if prev is not None else None
+            drying=vvtx_drying_evidence(row,prev,site,dt,ev) if code=="VVTX" else None
             # No double attenuation: v9, local MOS, rain and mist stay in old;
             # reconcile in extinction only if another stricter threshold has model support.
             if code in RESTRICT_NUMERIC:reason="validation_hold"
@@ -310,7 +348,17 @@ def apply(data,code,site,captured,parse,*,publication=None):
                             new=candidate;target=t;reason="consensus_extinction_within_category"
                 local=local_target(code,row,prev,dt)
                 if local is not None and old>=3000 and new>=3000:
-                    new=local;target=local;alpha=None;reason="local_mos_3km"
+                    if drying is None:
+                        new=local;target=local;alpha=None;reason="local_mos_3km"
+                    else:
+                        reason="local_mos_veto_drying";local_veto=True
+                # Do not lift any independently supported low forecast, nor
+                # undo a prior extinction reduction. Conditional recovery uses
+                # the conservative lower of current named models, capped 10 km.
+                if local_veto and new==old and old>=3000:
+                    recovery=drying["recovery_target_m"]
+                    if recovery is not None and recovery>old:
+                        new=recovery;target=recovery;alpha=None;reason="vvtx_drying_model_recovery"
             if new!=old:
                 row["visibility_m"]=new
                 row["vis_source"]=str(row.get("vis_source") or "NWP")+" · FogPhysics"
@@ -327,10 +375,14 @@ def apply(data,code,site,captured,parse,*,publication=None):
                      validation="local_archive_checked" if code in OBS_SITES else "physics_only_no_local_METAR",
                      sample_relief_m=SAMPLES[code]["relief_m"],sample_shelter=SAMPLES[code]["shelter_fraction"],
                      evidence=ev,visibility_before_m=old,visibility_after_m=new,visibility_reason=reason,
-                     members_m=member_values(row),applied_target_m=target,local_mos_score=local_score(row,dt) if code=="VVTX" else None,target3_m=target3,target1_m=target1,extinction_alpha=round(alpha,3) if alpha is not None else None,
+                     members_m=member_values(row),applied_target_m=target,local_mos_score=score,target3_m=target3,target1_m=target1,extinction_alpha=round(alpha,3) if alpha is not None else None,
                      visibility_3km_signal=s3,visibility_1km_signal=s1,ceiling_ft=h,
                      ceiling_state="legacy_mos_conditional" if h is not None else "no_numeric_ceiling",
                      ceiling_3000ft_signal=c3,ceiling_1000ft_signal=c1,deck_proxy_ft=bracket)
+            if code=="VVTX":
+                rec.update(revision=VVTX_REVISION,drying_evidence=drying,
+                           local_mos_veto=local_veto)
             row["mos_values"]=dict(mm,**{VERSION:rec})
         prev2,prev,dt_prev=prev,row,dt
     return count
+
