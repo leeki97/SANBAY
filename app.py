@@ -23,7 +23,7 @@ header[data-testid=stHeader], [data-testid=stToolbar], [data-testid=stStatusWidg
 [data-testid=stVerticalBlock]{gap:0!important}
 iframe[title*="sanbay_panel"]{display:block;height:100vh!important;height:100dvh!important;width:100%!important;border:0}
 </style>""",unsafe_allow_html=True)
-panel = components.declare_component("sanbay_panel_fog_v10",path=str(Path(__file__).parent/"panel"))
+panel = components.declare_component("sanbay_panel_adaptive_v3",path=str(Path(__file__).parent/"panel"))
 sites = {v["code"]: dict(v, name=k.removeprefix("Sân bay ").split(" (")[0])
          for k,v in AIRPORT_DATABASE.items()}
 now = datetime.now(ZoneInfo(TIMEZONE))
@@ -97,6 +97,7 @@ if code in sites:
                     labels.append(title+" —")
             updated+=" · Phiên "+" / ".join(labels)
         payload["savedAirport"]=True
+        payload["adaptiveBaselineCaptured"]=stamp.isoformat()
         if (now-stamp).total_seconds() >= 10800:
             msg += " Bản dự báo đã lưu từ 3 giờ trở lên."
         payload["airportMessage"]=msg.strip()
@@ -152,7 +153,40 @@ def metar_rows(url, code, _key):
     return response.json()
 
 
+@st.cache_data(ttl=90,max_entries=48,show_spinner=False)
+def adaptive_v3_snapshot(url,name,_key):
+    import base64,json,zlib
+    if not _key or _key.startswith("sb_secret_"):
+        raise SourceError("Thiếu khóa đọc")
+    records=Repository(url,_key).request("GET",params=dict(
+        name="eq.adaptive-v3-"+name,select="captured,body",order="captured.desc",limit=1)).json()
+    if not records:return None
+    result=json.loads(zlib.decompress(base64.b64decode(records[0]["body"],validate=True)))
+    if not isinstance(result,dict) or result.get("version")!="adaptive-physics-mos-v3.0":
+        return None
+    return result
+
+
 if payload.get("hours"):
+    # One shared adaptive product, separate from the NWP history. Require the
+    # exact parent baseline, correct station, fresh issue and valid targets.
+    try:
+        v3=adaptive_v3_snapshot(setting("SUPABASE_URL"),store.station_key(code,site),setting("SUPABASE_PUBLISHABLE_KEY"))
+        if v3 and v3.get("code")==code and v3.get("baseline_captured") and payload.get("adaptiveBaselineCaptured"):
+            issue=datetime.fromisoformat(v3["issued_at"])
+            base=datetime.fromisoformat(v3["baseline_captured"])
+            original=datetime.fromisoformat(payload["adaptiveBaselineCaptured"])
+            if 0 <= (now-issue).total_seconds() <= 5400 and base==original:
+                v3=dict(v3)
+                v3["local_issue"]=issue.astimezone(now.tzinfo).strftime("%Y-%m-%dT%H:%M")
+                observation=v3.get("observation") or {}
+                if observation and observation.get("observed"):
+                    v3["local_observation"]=datetime.fromisoformat(observation["observed"]).astimezone(now.tzinfo).strftime("%Y-%m-%dT%H:%M")
+                v3["rows"]=[dict(r,stamp=datetime.fromisoformat(r["valid_at"]).astimezone(now.tzinfo).strftime("%Y-%m-%dT%H:%M"))
+                            for r in v3.get("rows",[]) if issue < datetime.fromisoformat(r["valid_at"]) and datetime.fromisoformat(r["valid_at"])>now]
+                payload["adaptiveV3"]=v3
+    except Exception:
+        logging.warning("Adaptive V3 unavailable %s",code)
     payload["metar"] = []
     try:
         for item in metar_rows(setting("SUPABASE_URL"), code, setting("SUPABASE_PUBLISHABLE_KEY")):
@@ -216,5 +250,6 @@ elif command.get("txTrial"):
 if state.get("tx_open") and payload.get("hours"):
     from tx_preview import show
     show(st,now,payload["hours"],trial_snapshot)
+
 
 

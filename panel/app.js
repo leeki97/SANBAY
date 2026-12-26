@@ -284,7 +284,7 @@ function showSiteVis(){
   <label id="vvCeilingLabel" hidden>Trần mây BKN/OVC (ft AGL, tùy chọn)<br><input id="vvCeiling" type="number" min="0" max="60000" step="100" inputmode="numeric" style="width:125px;padding:9px;border-radius:7px;border:1px solid #9eb7c2"></label>
   <button type="submit">Tính lại</button><button type="button" id="vvClear">Tắt</button></form>
   <div id="vvResult" aria-live="polite"></div>
-  <small id="vvHelp">Tự lấy METAR cùng sân bay mỗi 30 phút. Nếu cần bổ sung, nhập số đo đúng giờ tròn. Giờ đo giữ nguyên dự báo gốc, chỉ chỉnh các mốc trong 10 giờ sau quan trắc. 9999 hoặc CAVOK quy về ≥10 km. Không nhập RVR. Số nhập chỉ dùng trong phiên này. Bản thử nghiệm dùng số đo gần nhất và xu thế nếu có. Sương có thể hình thành hoặc tan nhanh hơn dự báo.</small>`;
+  <small id="vvHelp">METAR tự động được xử lý ở Adaptive V3. Mục này chỉ so sánh số đo nhập tay. Giờ đo giữ nguyên dự báo gốc, chỉ chỉnh các mốc trong 10 giờ sau quan trắc. 9999 hoặc CAVOK quy về ≥10 km. Không nhập RVR. Số nhập chỉ dùng trong phiên này. Bản thử nghiệm dùng số đo gần nhất và xu thế nếu có. Sương có thể hình thành hoặc tan nhanh hơn dự báo.</small>`;
   $("vvForm").onsubmit=e=>{
    e.preventDefault();
    if(!$("vvVal").value.trim())return;
@@ -320,7 +320,7 @@ function showSiteVis(){
  choices.sort((x,y)=>y.s.localeCompare(x.s));
  const latest=choices.find(x=>isVvtx?vvtxObservationFresh(clock,x.s):x.src!=="METAR tự động"||(diff(clock,x.s)>=0&&diff(clock,x.s)<=1.5));
  if(siteVisManual && latest && latest.s>siteVisManual.s)siteVisManual=null;
- const obs=siteVisOff?null:(siteVisManual||latest);
+ const obs=siteVisOff?null:siteVisManual;
  $("vvClear").textContent=siteVisOff?"Bật":"Tắt";
  $("vvClear").onclick=()=>{siteVisManual=null;siteVisOff=!siteVisOff;$("vvVal").value=$("vvPrev").value=$("vvCeiling").value="";refresh(true)};
  const box=$("vvResult");
@@ -329,7 +329,7 @@ function showSiteVis(){
   if(siteVisOff){box.textContent="Đã tắt nowcast. Dùng dự báo mô hình.";return;}
   showVvtxNowcast(box,obs,clock);return;
  }
- $("vvTitle").textContent="Tầm nhìn 10 giờ tới · "+data.code+(siteVisOff?" · Đã tắt":data.metarError?" · Lỗi đọc METAR":" · Chưa có METAR mới");
+ $("vvTitle").textContent="So sánh METAR thủ công (không ghi đè) · "+data.code+(siteVisOff?" · Đã tắt":data.metarError?" · Lỗi đọc METAR":" · Chưa có METAR mới");
  if(!obs){box.textContent=siteVisOff?"Đang dùng dự báo gốc. Nhấn Bật để dùng quan trắc.":"Đang dùng dự báo gốc. Cần METAR tại sân bay trong 90 phút qua hoặc số đo bổ sung.";return}
  const measured=obs.a===9999?10000:obs.a;
  $("vvTitle").textContent=data.code+" · "+obs.src+" "+full(obs.s)+" · "+(measured===10000?"≥10 km":measured+" m")+" · Dự báo 10 giờ tới";
@@ -347,11 +347,68 @@ function showSiteVis(){
    body+='<div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;padding:6px 0"><span>'+stamp(r.stamp)+'</span><span>'+esc(vis(r))+'</span><span>Giữ gốc</span></div>';
    continue;
   }
-  r.siteVisOriginal=vis(r);r.siteVisSource=obs.s;
-  r.v=r.visibility_m=v;r.cap=v>=10000;r.vis_source="Thử nghiệm · "+obs.src+" "+stamp(obs.s)+" · gốc "+r.siteVisOriginal;
-  body+='<div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;padding:6px 0;align-items:center"><span>'+stamp(r.stamp)+'</span><span>'+esc(r.siteVisOriginal)+'</span><b>'+badge(r)+'</b></div>';
+  const original=vis(r);
+  body+='<div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;padding:6px 0;align-items:center"><span>'+stamp(r.stamp)+'</span><span>'+esc(original)+'</span><b>'+esc(v>=10000?"≥10 km":fmt(v)+" m")+'</b></div>';
  }
  box.innerHTML=body?'<div>'+obs.src+' · '+full(obs.s)+' · '+(obs.a>=9999?"≥10 km":obs.a+' m')+'</div><div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;margin-top:10px"><b>Giờ</b><b>Gốc</b><b>Hiệu chỉnh</b></div>'+body+'<small>Hiệu chỉnh thử nghiệm. Hai số đo cách nhau 1 giờ giúp xét xu hướng khi mưa nhẹ hoặc sương sớm. Thọ Xuân và Pleiku có quy tắc riêng. Mây, mưa và nhãn hiện tượng giữ nguyên. Nếu sương mù mới hình thành, số đo trước đó có thể khiến dự báo cao quá.</small>':"Chưa có mốc dự báo phù hợp trong 10 giờ sau quan trắc.";
+}
+
+
+function showAdaptiveV3(){
+ let el=$("adaptiveV3Panel");
+ if(!el){
+  el=document.createElement("details");el.className="box";el.id="adaptiveV3Panel";el.style.marginTop="10px";el.open=true;
+  $("hourDetails").after(el);
+ }
+ const v=data.adaptiveV3;
+ if(!v){
+  el.innerHTML="<summary>Adaptive Physics–MOS V3.0 · "+esc(data.code)+"</summary><p>Chưa có bản V3 phù hợp phiên dự báo hiện tại. Dùng nguyên Physics–MOS nền.</p>";return;
+ }
+ const o=v.observation||{}, validation=v.verification||{}, replay=validation.replay||{}, gate=validation.prospective||{};
+ const obsLabel=ok(o.visibility_m)?(o.visibility_m>=9999?"≥10 km":fmt(o.visibility_m)+" m"):"—";
+ const label=v.status==="validated_visibility"?"Tầm nhìn đã đạt cổng kiểm định":v.status==="shadow"?"Ứng viên đang kiểm chứng":v.status==="no_metar"?"Chưa có METAR mới":"Giữ dự báo nền";
+ const val=(x,u)=>ok(x)?numVN(x)+" "+u:"—";
+ const fields=[["visibility_m","Tầm nhìn","m"],["temperature_c","Nhiệt độ","°C"],["dewpoint_c","Điểm sương","°C"],["ceiling_ft","Trần BKN/OVC","ft"]];
+ let html="<summary>Adaptive Physics–MOS V3.0 · "+esc(label)+"</summary>";
+ html+="<p>"+esc(data.code)+" · Bản V3 "+esc(full(v.local_issue))+" · "+esc(v.source_status||"")+"</p>";
+ if(v.local_observation){
+  html+="<p><b>METAR "+esc(full(v.local_observation))+"</b> · Tầm nhìn "+esc(obsLabel)+" · T "+esc(val(o.temperature_c,"°C"))+" · Td "+esc(val(o.dewpoint_c,"°C"))+" · Gió "+esc(val(o.wind_speed_ms,"m/s"))+" · QNH "+esc(val(o.qnh_hpa,"hPa"))+"</p>";
+  if(o.raw)html+='<p style="overflow-wrap:anywhere;font-family:monospace">'+esc(o.raw)+'</p>';
+ }
+ if((v.rows||[]).length){
+  for(const h of v.rows){
+   const b=h.baseline||{},c=h.candidate||{};
+   html+='<div style="padding:8px 0;border-top:1px solid #a6b9c2"><b>'+esc(full(h.stamp))+'</b>';
+   for(const [k,n,u] of fields){
+    if(!ok(c[k]))continue;
+    const approved=(v.active_fields||[]).includes(k);
+    const text=x=>k==="visibility_m"&&x>=9999?"≥10 km":val(x,u);
+    html+='<div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:5px"><span>'+n+'</span><span>'+esc(text(b[k]))+'</span><b>'+esc(text(c[k]))+(approved?" ✓":" · thử nghiệm")+'</b></div>';
+   }
+   if(ok(c.wind_u_ms)&&ok(c.wind_v_ms)&&ok(b.wind_u_ms)&&ok(b.wind_v_ms)){
+    const wind=(a,z)=>fmt(Math.hypot(a,z))+" m/s "+fmt((Math.atan2(-a,-z)*180/Math.PI+360)%360)+"°";
+    html+='<div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:5px"><span>Gió vectơ</span><span>'+esc(wind(b.wind_u_ms,b.wind_v_ms))+'</span><b>'+esc(wind(c.wind_u_ms,c.wind_v_ms))+' · thử nghiệm</b></div>';
+   }
+   html+="</div>";
+  }
+ }
+ if(replay.n>0)html+="<p><b>Đối chiếu lưu trữ (hồi cứu):</b> "+esc(String(replay.n))+" cặp · MAE tầm nhìn "+esc(val(replay.mae_baseline,"m"))+" → "+esc(val(replay.mae_candidate,"m"))+". Không dùng hồi cứu để tự bật hiệu chỉnh.</p>";
+ else html+="<p>Chưa đủ cặp dự báo / METAR hồi cứu.</p>";
+ html+="<p>Kiểm định tiến cứu: "+esc(String(gate.n||0))+" cặp; dưới 3 km: "+esc(String(gate["3000"]?.events||0))+"; dưới 1 km: "+esc(String(gate["1000"]?.events||0))+". "+(gate.eligible?"Đạt điều kiện tầm nhìn.":"Chưa đạt cổng kiểm định.")+"</p>";
+ html+="<small>Chỉ dùng METAR đúng sân bay trong 90 phút, ứng viên tối đa 3 giờ từ quan trắc. QNH chỉ hiển thị quan trắc, không đối chiếu với áp suất mặt đất. Không thay METAR/TAF chính thức.</small>";
+ el.innerHTML=html;
+}
+function applyVerifiedAdaptiveV3(){
+ const v=data.adaptiveV3;
+ if(!v||v.status!=="validated_visibility"||!v.active_fields?.includes("visibility_m")||!v.verification?.prospective?.eligible)return;
+ for(const h of v.rows||[]){
+  const row=rows.find(r=>r.stamp===h.stamp&&r.stamp>data.now.slice(0,16));
+  const b=h.baseline?.visibility_m,c=h.candidate?.visibility_m;
+  if(!row||!ok(row.v)||!ok(b)||!ok(c)||c<0||c>10000||Math.abs(Math.min(row.v,10000)-b)>1)continue;
+  if(b<3000&&c>b)continue;
+  row.adaptiveBaselineM=row.v;row.v=row.visibility_m=c;row.cap=c>=10000;
+  row.vis_source="Adaptive V3 · METAR đã đạt kiểm định";
+ }
 }
 
 function refresh(keep=false){
@@ -360,7 +417,9 @@ function refresh(keep=false){
   c:stationHistory(f)?.ceiling_ft,b:cloud(f.estimated_cloud_base_ft),top:cloud(f.estimated_cloud_top_ft),w:wind(f.wind_speed_10m),g:wind(f.wind_gusts_10m),
   dir:ok(f.wind_direction_10m)?String(Math.round(f.wind_direction_10m)%360).padStart(3,"0")+"°":"—",t:f.temperature_2m,td:f.dew_point_2m,
   rh:f.relative_humidity_2m,spread:ok(f.temperature_2m)&&ok(f.dew_point_2m)?f.temperature_2m-f.dew_point_2m:null,ts:f.thunder_probability,p:f.pop_calibrated,a:f.amount,low:f.cloud_cover_low}));
+ applyVerifiedAdaptiveV3();
  showSiteVis();
+ showAdaptiveV3();
  const lengths=[24,48,72,120,240];
  selectTabs("ranges",["24 giờ","48 giờ","72 giờ","5 ngày","10 ngày"],day?-1:lengths.indexOf(range),i=>{range=lengths[i];day="";refresh()});
  const pool=rows.filter(r=>{const n=diff(r.stamp,current);return n<range&&n>=($("past").checked?-24:0)});
@@ -388,7 +447,7 @@ function refresh(keep=false){
  $("sources").innerHTML=`<p>Nhiệt độ · ${counts("temp_source")}</p><p>Gió · ${counts("wind_source")}</p><p>Tầm nhìn · ${counts("vis_source")}</p>
  <p>Ở hạn 12–72 giờ tính từ phiên IFS, PBL hiệu chỉnh tầm nhìn, chân mây và xác suất mưa. Giữ dự báo nền khi thiếu dữ liệu, tầm nhìn dưới 3 km hoặc từ 10 km (riêng tầm nhìn), chân mây từ 1.000 ft trở xuống (riêng mây). Lượng mưa mm là tổng mô hình trong giờ trước mốc hiển thị; chân mây ước tính không phải trần mây BKN/OVC đo được. Hiệu chỉnh chưa được xác nhận để sử dụng cho quyết định bay.</p>
  <p>IFS (ECMWF), ICON và GFS được ghép theo từng giờ có dữ liệu. MOS hiệu chỉnh IFS theo METAR lịch sử tại sân bay. Nhiệt độ, điểm sương và tốc độ gió dùng trung vị các nguồn có số liệu. Tầm nhìn ưu tiên IFS, sau đó ICON, GFS và Best Match nếu có giá trị hợp lệ. Chân mây là ước tính, không đồng nghĩa với trần mây.</p>
- <p>QC2: tín hiệu trần mây thấp và phương án tầm nhìn đồng thuận/quan trắc 1–3h được hiển thị riêng trong Chi tiết từng giờ, chưa thay thế dự báo nền. VVTX: MOS lịch sử tháng 12 hiệu chỉnh trực tiếp dự báo nền 0–48h khi đầu vào hợp lệ; không cần METAR thời gian thực, không tự vượt ngưỡng dưới 3 km hoặc 1.000 ft. Riêng VVTX, METAR v1 giới hạn 60 phút sau số đo và hiển thị tầm nhìn, trần mây BKN/OVC bên cạnh mô hình, không ghi đè dự báo nền. Mức đồng thuận giữa các mô hình không phải xác suất dự báo đúng.</p>
+ <p>Adaptive Physics–MOS V3: ứng viên METAR theo từng sân bay, tối đa 3 giờ; chỉ tầm nhìn vượt cổng kiểm định tiến cứu mới được dùng. Mọi dữ liệu nền và ứng viên được lưu riêng.</p><p>QC2: tín hiệu trần mây thấp và phương án tầm nhìn đồng thuận/quan trắc 1–3h được hiển thị riêng trong Chi tiết từng giờ, chưa thay thế dự báo nền. VVTX: MOS lịch sử tháng 12 hiệu chỉnh trực tiếp dự báo nền 0–48h khi đầu vào hợp lệ; không cần METAR thời gian thực, không tự vượt ngưỡng dưới 3 km hoặc 1.000 ft. Riêng VVTX, METAR v1 giới hạn 60 phút sau số đo và hiển thị tầm nhìn, trần mây BKN/OVC bên cạnh mô hình, không ghi đè dự báo nền. Mức đồng thuận giữa các mô hình không phải xác suất dự báo đúng.</p>
  <p>Chọn Hôm nay hoặc một ngày cụ thể để xem từ 00h đến 23h. Hình thế phân tích theo khung 6 giờ. Hiệu chỉnh tầm nhìn theo hoàn lưu, mùa và địa hình đang thử nghiệm, chưa kiểm định độc lập.</p>
  <p>Dự báo đã lưu được ghi trước hoặc đúng giờ đích. Mô hình giờ đã qua là dữ liệu truy xuất sau giờ đích. Cả hai đều không phải quan trắc. ${data.historyError?"Không đọc được lịch sử.":""}</p>`;
 }
@@ -615,5 +674,6 @@ function compare(){
  $("comparison").innerHTML=body?"<table><tr><th>Giờ</th><th>Yếu tố</th><th>Quan trắc</th><th>Dự báo</th><th>Sai lệch</th></tr>"+body+"</table>":"Chưa có cặp dự báo và quan trắc cùng sân bay, cùng giờ.";
 }
 post("componentReady",{apiVersion:1});
+
 
 

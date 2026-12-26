@@ -1,0 +1,54 @@
+name: SANBAY Adaptive Physics-MOS V3
+on:
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Chỉ kiểm chứng đọc dữ liệu, không xuất sản phẩm
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'forecast_worker/adaptive_mos.py'
+      - 'forecast_worker/adaptive_publish.py'
+      - 'forecast_worker/test_adaptive_mos.py'
+      - '.github/workflows/adaptive-v3.yml'
+  schedule:
+    - cron: '10,40 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: sanbay-adaptive-v3
+  cancel-in-progress: false
+jobs:
+  adaptive:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: forecast_worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install requests
+      - name: Unit tests before verification
+        run: python -m unittest test_adaptive_mos -v
+      - name: Verify and publish station-specific products
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: |
+          args=()
+          if [[ "$VERIFY_ONLY" == "true" ]]; then args+=(--verify-only); fi
+          python adaptive_publish.py "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SANBAY-Adaptive-V3-verification
+          path: forecast_worker/adaptive_report.json
+          if-no-files-found: warn
+          retention-days: 14

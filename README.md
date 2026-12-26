@@ -44,3 +44,14 @@ Mỗi lần ghi thành công, bộ thu thập dọn các phiên bản của chí
 Nếu mất kết nối, web dùng bản cục bộ còn giờ dự báo và ghi rõ thời điểm. Máy chủ mới chưa có bản dự phòng cần kết nối kho ít nhất một lần. Dữ liệu cũ có thể khác tình hình hiện tại. Không dùng thay bản tin khí tượng hàng không chính thức.
 
 [GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) · [Khóa Supabase](https://supabase.com/docs/guides/api/api-keys) · [Open-Meteo](https://open-meteo.com/)
+
+
+## Adaptive Physics–MOS V3.0
+
+V3 là lớp riêng dùng METAR từng sân bay, không ghi đè kho nền `site-v1-*` hay dữ liệu gốc. Workflow `SANBAY Adaptive Physics-MOS V3` chạy mỗi 30 phút, dùng cùng khóa máy chủ Supabase hiện có. METAR quốc tế AWC được lấy một lần theo danh sách 22 ICAO; kho `sanbay_metar` cũ chỉ bổ sung lịch sử tầm nhìn. Bản ngày METAR đầy đủ được giữ theo tên `adaptive-metar-v3-ICAO`, và kết quả độc lập theo `adaptive-v3-site-v1-ICAO-lat-lon`. Các chuỗi hưởng thời hạn lưu 7 ngày hiện có, không yêu cầu đổi bảng hoặc RLS.
+
+V3 xử lý tầm nhìn thịnh hành, T/Td, gió vectơ, trần BKN/OVC nếu có số đo rõ ràng. VV, RVR, CAVOK và QNH giữ ngữ nghĩa riêng; QNH chỉ đối chiếu quan trắc (không coi áp suất bề mặt mô hình là QNH). Phần METAR mới dùng tối đa 90 phút và hạn đích 3 giờ từ bản tin. Hệ số suy giảm là thiết kế bảo thủ, không phải tham số MOS khí hậu đã huấn luyện. Không tự tăng tầm nhìn nền dưới 3000 m hay trần nền dưới 1000 ft chỉ vì bản METAR cũ thuận lợi.
+
+Kiểm định hồi cứu so cùng sân bay, cùng phiên bản công thức nền, giả định thời gian phát hành = thời điểm thu +60 phút và METAR lịch sử có độ trễ 15 phút. Đây chỉ là đối chiếu, không cho phép bật hiệu chỉnh. Cổng tiến cứu đóng khi thiếu báo cáo độc lập: cần ít nhất 3 ngày/48 cặp trước kỳ kiểm định và 3 ngày/48 cặp kiểm định, tối thiểu 5 ca mỗi ngưỡng tầm nhìn 1000/3000 m, MAE giảm ít nhất 5% và không tăng miss/false alarm ở cả hai ngưỡng. Chỉ tầm nhìn có cổng kích hoạt; T/Td, gió và trần mây tiếp tục shadow đến khi có dữ liệu kiểm định thích hợp. Phiên bản nền thay đổi sẽ yêu cầu kiểm định lại. V3 chưa phải hệ thống nghiệp vụ được phê duyệt.
+
+`python -m unittest test_adaptive_mos -v` trong forecast_worker kiểm tra ngữ nghĩa METAR và cổng dữ liệu. `python adaptive_publish.py --verify-only` chỉ đọc, không xuất sản phẩm; workflow ghi artifact adaptive_report.json. Web và iOS chỉ dùng V3 khớp chính xác thời điểm bản nền. Nếu không có METAR/có lỗi, giá trị nền giữ nguyên. 
