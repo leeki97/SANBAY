@@ -110,15 +110,18 @@ def station(repo,metar,code,site,full,awc_status,write,issue):
     except Exception as exc:
         print(code,"full METAR archive:",type(exc).__name__,flush=True)
         full_records=[o for o in full if o["code"]==code]
+    legacy_status="available"
     try:
         obs=read_legacy(metar,code,issue)
     except Exception as exc:
+        legacy_status="unavailable"
         print(code,"legacy METAR unavailable:",type(exc).__name__,flush=True)
     # Preserve both: real receipts are preferred for live forecasts and
     # retrospective legacy reports are available for a labelled replay.
     allobs=obs+full_records
     result=dict(version=m.VERSION,code=code,issued_at=issue.isoformat(),status="no_metar",source_status=awc_status,
-                baseline_captured=None,baseline_version=None,observation=None,rows=[],verification={},active_fields=[])
+                baseline_captured=None,baseline_version=None,observation=None,rows=[],
+                verification={"legacy_status":legacy_status,"legacy_reports":len(obs)},active_fields=[])
     if not records:
         result["status"]="no_baseline"
         if write:repo.publish(key,result,issue,None,m.VERSION)
@@ -144,13 +147,15 @@ def station(repo,metar,code,site,full,awc_status,write,issue):
     # Initial/6-hour refresh: independent, labelled historical replay using
     # exactly the current baseline formula version wherever available.
     prev_replay=next((s.get("verification",{}).get("replay") for s in prior if s.get("verification",{}).get("replay",{}).get("checked_at")),None)
-    if allobs and (prev_replay is None or issue-m.timestamp(prev_replay["checked_at"])>=timedelta(hours=6)):
+    if allobs and (prev_replay is None or issue-m.timestamp(prev_replay["checked_at"])>=timedelta(hours=6)
+                   or (prev_replay.get("legacy_reports",0)==0 and len(obs)>0)):
         try:
             archives=read(repo,name,limit=72,extra={"captured":"gte."+(issue-timedelta(days=7)).isoformat(),"formula_version":"eq."+baseline_version} if baseline_version else {"captured":"gte."+(issue-timedelta(days=7)).isoformat()})
             usable=[(m.timestamp(r["captured"]),indexed(r)) for r in archives if r.get("formula_version")==baseline_version]
             replay=m.replay(code,usable,allobs)
             replay["checked_at"]=issue.isoformat()
             replay["archives"]=len(usable)
+            replay["legacy_reports"]=len(obs)
             result["verification"]["replay"]=replay
         except Exception as exc:
             print(code,"replay unavailable:",type(exc).__name__,flush=True)
