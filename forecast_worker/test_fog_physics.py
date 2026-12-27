@@ -17,7 +17,7 @@ class FogPhysics(unittest.TestCase):
     def test_profiles(self):
         self.assertEqual(set(f.PROFILES),set(SITES))
         self.assertEqual(set(f.SAMPLES),set(SITES))
-        self.assertEqual(len(set(f.PROFILES.values())),22)
+        self.assertEqual(len(set(f.PROFILES.values())),21)
         for code in SITES:
             s=f.SAMPLES[code]
             self.assertEqual((s["lat"],s["lon"]),(SITES[code]["lat"],SITES[code]["lon"]))

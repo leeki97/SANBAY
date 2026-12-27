@@ -11,7 +11,6 @@ from forecast_engine.regime_visibility import SEA, season, sun_height_sine
 VERSION = "terrain-physics-v1"
 # Independent local labels and heuristic regime weights, not METAR regression.
 PROFILES = {
-    "VVMC": ("Ven biển Đông Bắc", .65),
     "VVYB": ("Thung lũng và đồi núi Yên Bái", .85),
     "VVKP": ("Thung lũng, đồi thấp Kép", .77),
     "VVNB": ("Đồng bằng sông Hồng", .65),

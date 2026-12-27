@@ -31,7 +31,6 @@ class Profile:
 # marine, upslope, drizzle and water scale evidence, never trigger alone.
 PROFILES={
  "VVTX":Profile("Thung lũng Thọ Xuân",.94,1.03,.00,.68,.93,.72),
- "VVMC":Profile("Bờ biển Đông Bắc",.66,.94,.95,.42,.82,.80),
  "VVYB":Profile("Thung lũng Yên Bái",1.00,1.05,.00,.88,.84,.72),
  "VVKP":Profile("Thung lũng đồi thấp Kép",.88,1.02,.00,.55,.90,.66),
  "VVNB":Profile("Đồng bằng sông Hồng",.78,1.00,.00,.16,.96,.76),

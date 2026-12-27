@@ -25,7 +25,8 @@ def sample(vis, code=45, unit="km/h"):
 
 class Check(unittest.TestCase):
     def test_all(self):
-        self.assertEqual(len(SITES),22)
+        self.assertEqual(len(SITES),21)
+        self.assertNotIn("VVMC",SITES)
         for site in SITES:
             for vis,expected in [([60,5000,80],80),([3000,50,4000],50),
                                  ([90,5000,100],100),([300,5000,400],400)]:

@@ -12,8 +12,8 @@ Trong phần Connect và Settings → API Keys, lấy URL dự án dạng https:
 
 1. Giải nén SANBAY_DATA.zip vào kho GitHub riêng. Đưa các tệp lên nhánh mặc định, để collect.py và requirements.txt ở gốc. Kiểm tra có cả .github/workflows/collect.yml. Nếu thiếu thư mục ẩn, dùng Add file → Create new file và nhập đường dẫn này rồi dán nội dung tệp.
 2. Trong Settings → Secrets and variables → Actions → Secrets, thêm hai Repository secrets là SUPABASE_URL và SUPABASE_SECRET_KEY.
-3. Mặc định thu đủ 22 sân bay. Để thử ít điểm, đặt Repository variable AIRPORT_CODES thành VVTX,VVYB trong mục Variables. Xóa biến để chạy đầy đủ. Lưới 25 điểm luôn dùng chung. Sân bay ngoài danh sách thử chưa có bản mới.
-4. Vào Actions → SANBAY_DATA → Run workflow. Kiểm tra log và bảng sanbay_runs. Sau lượt đầy đủ đầu tiên, cần có 22 tên sân bay và ifs25-v1. Có thể kiểm tra bằng truy vấn sau.
+3. Mặc định tính đủ 21 sân bay (không gồm VVMC). Để thử ít điểm, đặt Repository variable AIRPORT_CODES thành VVTX,VVYB trong mục Variables. Xóa biến để chạy đầy đủ. Lưới 25 điểm luôn dùng chung. Sân bay ngoài danh sách thử chưa có bản mới.
+4. Vào Actions → SANBAY_DATA → Run workflow. Kiểm tra log và bảng sanbay_runs. Sau lượt đầy đủ đầu tiên, cần có 21 tên sân bay và ifs25-v1. Có thể kiểm tra bằng truy vấn sau.
 
 ```sql
 select name, max(captured) at time zone 'Asia/Ho_Chi_Minh' as gio_vn
@@ -48,7 +48,7 @@ Nếu mất kết nối, web dùng bản cục bộ còn giờ dự báo và ghi
 
 ## Adaptive Physics–MOS V3.0
 
-V3 là lớp riêng dùng METAR từng sân bay, không ghi đè kho nền `site-v1-*` hay dữ liệu gốc. Workflow `SANBAY Adaptive Physics-MOS V3` chạy mỗi 30 phút, dùng cùng khóa máy chủ Supabase hiện có. METAR quốc tế AWC được lấy một lần theo danh sách 22 ICAO; kho `sanbay_metar` cũ chỉ bổ sung lịch sử tầm nhìn. Bản ngày METAR đầy đủ được giữ theo tên `adaptive-metar-v3-ICAO`, và kết quả độc lập theo `adaptive-v3-site-v1-ICAO-lat-lon`. Các chuỗi hưởng thời hạn lưu 7 ngày hiện có, không yêu cầu đổi bảng hoặc RLS.
+V3 là lớp riêng dùng METAR từng sân bay, không ghi đè kho nền `site-v1-*` hay dữ liệu gốc. Workflow `SANBAY Adaptive Physics-MOS V3` chạy mỗi 30 phút, dùng cùng khóa máy chủ Supabase hiện có. METAR quốc tế AWC được lấy một lần theo danh sách 21 ICAO; kho `sanbay_metar` cũ chỉ bổ sung lịch sử tầm nhìn. Bản ngày METAR đầy đủ được giữ theo tên `adaptive-metar-v3-ICAO`, và kết quả độc lập theo `adaptive-v3-site-v1-ICAO-lat-lon`. Các chuỗi hưởng thời hạn lưu 7 ngày hiện có, không yêu cầu đổi bảng hoặc RLS.
 
 V3 xử lý tầm nhìn thịnh hành, T/Td, gió vectơ, trần BKN/OVC nếu có số đo rõ ràng. VV, RVR, CAVOK và QNH giữ ngữ nghĩa riêng; QNH chỉ đối chiếu quan trắc (không coi áp suất bề mặt mô hình là QNH). Phần METAR mới dùng tối đa 90 phút và hạn đích 3 giờ từ bản tin. Hệ số suy giảm là thiết kế bảo thủ, không phải tham số MOS khí hậu đã huấn luyện. Không tự tăng tầm nhìn nền dưới 3000 m hay trần nền dưới 1000 ft chỉ vì bản METAR cũ thuận lợi.
 

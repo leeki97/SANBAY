@@ -11,10 +11,6 @@ AIRPORT_DATABASE: Dict[str, Dict[str, Any]] = {
         "lat": 19.9017, "lon": 105.4678, "code": "VVTX",
         "terrain": "valley_basin", "fog_bias_km": -0.6, "wind_cap_kmh": 4.5,
     },
-    "Sân bay Móng Cái (Quảng Ninh)": {
-        "lat": 21.5200, "lon": 107.9700, "code": "VVMC",
-        "terrain": "coastal", "fog_bias_km": -0.3, "wind_cap_kmh": 7.0,
-    },
     "Sân bay Yên Bái": {
         "lat": 21.7167, "lon": 104.8833, "code": "VVYB",
         "terrain": "valley_basin", "fog_bias_km": -0.6, "wind_cap_kmh": 4.5,

@@ -174,6 +174,9 @@ def main():
     args = parser.parse_args()
     selected = args.codes if args.codes is not None else os.getenv("AIRPORT_CODES", "")
     codes = list(dict.fromkeys(c.strip().upper() for c in selected.split(",") if c.strip()))
+    # Legacy repository variable may still contain the retired airport.
+    if args.codes is None:
+        codes = [code for code in codes if code != "VVMC"]
     if args.codes is None and codes and "IFS25" not in codes:
         codes.append("IFS25")
     allowed = set(SITES) | {"IFS25"}
